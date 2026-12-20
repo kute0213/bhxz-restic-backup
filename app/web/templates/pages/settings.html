@@ -1,0 +1,120 @@
+<section class="page" data-page="settings">
+  <div class="page-head">
+    <div>
+      <h1>设置</h1>
+      <p class="dim">统一备份位置、邮件告警与系统信息</p>
+    </div>
+  </div>
+
+  <div class="alert-stack" id="settings-alerts"></div>
+
+  <div class="form-grid">
+    <section class="card">
+      <header class="card-head"><h2>统一备份位置</h2></header>
+      <div class="card-body form-body">
+        <p class="dim" id="storage-summary">加载中…</p>
+        <label class="field">
+          <span>备份根目录（绝对路径）</span>
+          <input class="input mono" id="storage-root" placeholder="D:/backup">
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>修改后处理</span>
+            <select class="input" id="storage-mode">
+              <option value="new_only">仅影响新建任务（现有默认任务固定到原路径）</option>
+              <option value="follow">全部跟随并迁移现有仓库</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>操作</span>
+            <div class="btn-row">
+              <button class="btn" data-action="storage-preview">预览影响</button>
+              <button class="btn btn-primary" data-action="storage-save">保存</button>
+            </div>
+          </label>
+        </div>
+        <pre class="code-block" id="storage-preview" hidden></pre>
+        <p class="dim">新任务默认仓库为 &lt;根目录&gt;/&lt;任务ID&gt;，也可在任务里单独指定目录</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <header class="card-head"><h2>管理员密码</h2></header>
+      <div class="card-body form-body">
+        <p class="dim" id="admin-updated"></p>
+        <label class="field"><span>原密码</span><input class="input" type="password" id="pwd-old" autocomplete="current-password"></label>
+        <label class="field"><span>新密码（至少 8 位）</span><input class="input" type="password" id="pwd-new" autocomplete="new-password"></label>
+        <label class="field"><span>确认新密码</span><input class="input" type="password" id="pwd-confirm" autocomplete="new-password"></label>
+        <button class="btn btn-primary" data-action="change-password">修改密码</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <header class="card-head"><h2>SMTP 服务器</h2></header>
+      <div class="card-body form-body">
+        <div class="field-row">
+          <label class="field"><span>服务器</span><input class="input mono" id="smtp-host" placeholder="smtp.exmail.qq.com"></label>
+          <label class="field"><span>端口</span><input class="input" type="number" id="smtp-port" value="465"></label>
+        </div>
+        <div class="field-row">
+          <label class="field">
+            <span>加密方式</span>
+            <select class="input" id="smtp-security">
+              <option value="ssl">SSL</option>
+              <option value="starttls">STARTTLS</option>
+              <option value="none">不加密</option>
+            </select>
+          </label>
+          <label class="field"><span>登录账号</span><input class="input" id="smtp-username"></label>
+        </div>
+        <label class="field"><span>登录口令（留空表示不修改）</span><input class="input" type="password" id="smtp-password" placeholder="********"></label>
+        <div class="field-row">
+          <label class="field"><span>发件人地址</span><input class="input mono" id="smtp-from-addr"></label>
+          <label class="field"><span>发件人显示名</span><input class="input" id="smtp-from-name" value="备份系统"></label>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary" data-action="save-smtp">保存邮件设置</button>
+          <button class="btn" data-action="test-mail">发送测试邮件</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <header class="card-head"><h2>告警规则</h2></header>
+      <div class="card-body form-body">
+        <label class="check">
+          <input type="checkbox" id="alert-enabled" checked>
+          <span>启用邮件告警</span>
+        </label>
+        <label class="field">
+          <span>收件人（逗号或换行分隔）</span>
+          <textarea class="input mono" id="alert-recipients" rows="3" placeholder="ops@example.com"></textarea>
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>最低级别</span>
+            <select class="input" id="alert-level">
+              <option value="error">仅错误</option>
+              <option value="warn">警告及以上</option>
+            </select>
+          </label>
+          <label class="field"><span>冷却时间（分钟）</span><input class="input" type="number" id="alert-cooldown" value="30"></label>
+        </div>
+        <button class="btn btn-primary" data-action="save-alerts">保存告警设置</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <header class="card-head"><h2>系统</h2></header>
+      <div class="card-body form-body">
+        <div class="field-row">
+          <label class="field"><span>主机名（写入快照 --host）</span><input class="input mono" id="sys-hostname"></label>
+          <label class="field"><span>面板访问地址（用于邮件链接）</span><input class="input mono" id="sys-base-url" placeholder="http://127.0.0.1:8000"></label>
+        </div>
+        <button class="btn btn-primary" data-action="save-system">保存系统设置</button>
+        <div class="divider"></div>
+        <pre class="code-block" id="sys-info">加载中…</pre>
+      </div>
+    </section>
+  </div>
+</section>

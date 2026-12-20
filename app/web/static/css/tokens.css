@@ -1,0 +1,41 @@
+:root {
+  /* 配色：深色面板 + 青绿主色（MCSM 风格） */
+  --bg: #16181c;
+  --bg-elevated: #1b1e23;
+  --surface: #22262c;
+  --surface-2: #282d34;
+  --surface-3: #30363e;
+  --border: #333941;
+  --border-strong: #3f4650;
+
+  --text: #e6e9ee;
+  --text-dim: #97a0ad;
+  --text-muted: #6f7885;
+
+  --primary: #3fd08a;
+  --primary-strong: #2fb877;
+  --primary-soft: rgba(63, 208, 138, 0.12);
+  --danger: #ef5b5b;
+  --danger-soft: rgba(239, 91, 91, 0.12);
+  --warn: #e6b450;
+  --warn-soft: rgba(230, 180, 80, 0.12);
+  --info: #5b9bef;
+  --info-soft: rgba(91, 155, 239, 0.12);
+
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-lg: 8px;
+
+  --gap-xs: 4px;
+  --gap-sm: 8px;
+  --gap: 12px;
+  --gap-lg: 16px;
+  --gap-xl: 24px;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --font-sans: "Segoe UI", "Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, "Courier New", monospace;
+
+  --sidebar-width: 208px;
+  --topbar-height: 52px;
+}

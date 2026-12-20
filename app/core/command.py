@@ -1,0 +1,130 @@
+"""restic 命令构建：所有参数显式传入，不使用隐式默认值。
+
+service 层只允许调用这里的函数生成 argv，禁止自行拼命令。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from app.security.path_guard import platform_supports_fs_snapshot
+
+
+@dataclass(frozen=True)
+class ResticContext:
+    """一次 restic 调用所需的全部上下文。"""
+
+    executable: str
+    repository: str
+    password_file: str
+    host: str
+    compression: str = "auto"
+    use_fs_snapshot: bool = True
+    timeout_seconds: int = 21600
+    cache_dir: str | None = None
+    verbose: int = 2
+
+    def windows_snapshot_enabled(self) -> bool:
+        return bool(self.use_fs_snapshot) and platform_supports_fs_snapshot()
+
+
+def base(ctx: ResticContext) -> list[str]:
+    argv = [
+        ctx.executable,
+        "-r",
+        ctx.repository,
+        "--password-file",
+        ctx.password_file,
+    ]
+    if ctx.cache_dir:
+        argv += ["--cache-dir", ctx.cache_dir]
+    return argv
+
+
+def init_argv(ctx: ResticContext) -> list[str]:
+    return base(ctx) + ["--json", "init"]
+
+
+def cat_config_argv(ctx: ResticContext) -> list[str]:
+    return base(ctx) + ["cat", "config"]
+
+
+def backup_argv(ctx: ResticContext, paths: list[str], tags: list[str], excludes: list[str]) -> list[str]:
+    argv = base(ctx) + ["--json", "backup", *paths]
+    if ctx.windows_snapshot_enabled():
+        argv.append("--use-fs-snapshot")
+    argv += ["--host", ctx.host]
+    for tag in tags:
+        argv += ["--tag", tag]
+    for pattern in excludes:
+        argv += ["--exclude", pattern]
+    argv += ["--compression", ctx.compression, f"--verbose={ctx.verbose}"]
+    return argv
+
+
+def snapshots_argv(ctx: ResticContext) -> list[str]:
+    return base(ctx) + ["--json", "snapshots", "--host", ctx.host]
+
+
+def stats_argv(ctx: ResticContext, mode: str = "restore-size") -> list[str]:
+    return base(ctx) + ["--json", "stats", "--mode", mode]
+
+
+def forget_argv(
+    ctx: ResticContext,
+    keep_daily: int,
+    keep_weekly: int,
+    keep_monthly: int,
+    keep_tag_full: bool,
+) -> list[str]:
+    argv = base(ctx) + [
+        "--json",
+        "forget",
+        "--keep-daily",
+        str(int(keep_daily)),
+        "--keep-weekly",
+        str(int(keep_weekly)),
+        "--keep-monthly",
+        str(int(keep_monthly)),
+    ]
+    if keep_tag_full:
+        argv += ["--keep-tag", "full"]
+    return argv
+
+
+def prune_argv(ctx: ResticContext) -> list[str]:
+    return base(ctx) + ["prune"]
+
+
+def check_argv(ctx: ResticContext, read_data_subset: str | None = None) -> list[str]:
+    argv = base(ctx) + ["--json", "check"]
+    if read_data_subset:
+        argv += ["--read-data-subset", read_data_subset]
+    return argv
+
+
+def restore_argv(
+    ctx: ResticContext,
+    snapshot_id: str,
+    target_dir: str,
+    include_paths: list[str] | None = None,
+) -> list[str]:
+    argv = base(ctx) + ["restore", snapshot_id, "--target", target_dir, "--verify"]
+    for path in include_paths or []:
+        argv += ["--include", path]
+    return argv
+
+
+def ls_argv(ctx: ResticContext, snapshot_id: str, path: str | None = None) -> list[str]:
+    argv = base(ctx) + ["--json", "ls", snapshot_id]
+    if path:
+        argv.append(path)
+    return argv
+
+
+def unlock_argv(ctx: ResticContext) -> list[str]:
+    return base(ctx) + ["unlock", "--remove-all"]
+
+
+def diff_argv(ctx: ResticContext, from_id: str, to_id: str) -> list[str]:
+    return base(ctx) + ["--json", "diff", from_id, to_id]

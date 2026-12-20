@@ -1,0 +1,53 @@
+<section class="page" data-page="task-detail" data-task-id="{{ task_id or '' }}">
+  <div class="page-head">
+    <div>
+      <h1 id="detail-title">任务详情</h1>
+      <p class="dim mono" id="detail-subtitle"></p>
+    </div>
+    <div class="head-actions">
+      <a class="btn" href="/tasks" data-link>返回列表</a>
+      <a class="btn" id="detail-edit" href="#">编辑</a>
+      <button class="btn btn-primary" data-action="backup">立即备份</button>
+      <button class="btn" data-action="full-backup">全量基线</button>
+      <button class="btn" data-action="check">校验仓库</button>
+      <button class="btn" data-action="restore-test">恢复演练</button>
+      <button class="btn" data-action="forget">执行保留策略</button>
+    </div>
+  </div>
+
+  <div class="alert-stack" id="detail-alerts"></div>
+
+  <section class="card" id="detail-progress-card" hidden>
+    <header class="card-head">
+      <h2>运行进度</h2>
+      <span class="dim" id="detail-progress-label"></span>
+    </header>
+    <div class="card-body">
+      <div class="progress"><div class="progress-bar" id="detail-progress-bar" style="width:0%"></div></div>
+      <p class="dim mono" id="detail-progress-text"></p>
+    </div>
+  </section>
+
+  <section class="card">
+    <header class="card-head"><h2>配置概览</h2></header>
+    <div class="card-body" id="detail-info"><p class="dim">加载中…</p></div>
+  </section>
+
+  <div class="split">
+    <section class="card">
+      <header class="card-head">
+        <h2>运行记录</h2>
+        <span class="dim" id="detail-run-count"></span>
+      </header>
+      <div class="card-body table-wrap" id="detail-runs"><p class="dim">加载中…</p></div>
+    </section>
+
+    <section class="card">
+      <header class="card-head">
+        <h2>快照</h2>
+        <button class="btn btn-sm" data-action="refresh-snapshots">刷新</button>
+      </header>
+      <div class="card-body table-wrap" id="detail-snapshots"><p class="dim">加载中…</p></div>
+    </section>
+  </div>
+</section>

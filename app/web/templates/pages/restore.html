@@ -1,0 +1,63 @@
+<section class="page" data-page="restore">
+  <div class="page-head">
+    <div>
+      <h1>恢复</h1>
+      <p class="dim">恢复必须显式指定目标目录；留空则恢复到 data/temp 下的临时目录</p>
+    </div>
+  </div>
+
+  <div class="alert-stack" id="restore-alerts"></div>
+
+  <div class="split">
+    <section class="card">
+      <header class="card-head"><h2>恢复参数</h2></header>
+      <div class="card-body form-body">
+        <label class="field">
+          <span>任务</span>
+          <select class="input" id="restore-task"></select>
+        </label>
+        <label class="field">
+          <span>快照</span>
+          <select class="input" id="restore-snapshot"></select>
+        </label>
+        <label class="field">
+          <span>目标目录（绝对路径，留空 = 临时目录）</span>
+          <input class="input mono" id="restore-target" placeholder="D:/restore/prod-web-20261220">
+        </label>
+        <label class="field">
+          <span>只恢复指定路径（每行一个，留空恢复整份快照）</span>
+          <textarea class="input mono" id="restore-include" rows="2" placeholder="D:/inetpub/wwwroot/web.config"></textarea>
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>已存在文件</span>
+            <select class="input" id="restore-overwrite">
+              <option value="always">覆盖（always）</option>
+              <option value="never">不覆盖，目标非空则拒绝（never）</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>完成后清理</span>
+            <select class="input" id="restore-cleanup">
+              <option value="false">保留恢复结果</option>
+              <option value="true">校验后删除临时目录</option>
+            </select>
+          </label>
+        </div>
+        <label class="field">
+          <span>二次确认：输入任务 ID</span>
+          <input class="input mono" id="restore-confirm" placeholder="prod-web">
+        </label>
+        <button class="btn btn-primary" data-action="restore">开始恢复</button>
+        <p class="dim">目标不得为盘符根、不得与源目录或仓库重叠</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <header class="card-head"><h2>恢复进度</h2></header>
+      <div class="card-body" id="restore-result">
+        <p class="dim">尚未开始</p>
+      </div>
+    </section>
+  </div>
+</section>

@@ -1,0 +1,34 @@
+<section class="page" data-page="snapshots">
+  <div class="page-head">
+    <div>
+      <h1>快照</h1>
+      <p class="dim">选择任务查看 restic 仓库中的快照列表</p>
+    </div>
+    <div class="head-actions">
+      <select class="input" id="snap-task"></select>
+      <button class="btn" data-action="refresh">从仓库刷新</button>
+    </div>
+  </div>
+
+  <div class="alert-stack" id="snap-alerts"></div>
+
+  <section class="card">
+    <header class="card-head">
+      <h2>快照列表</h2>
+      <span class="dim" id="snap-count"></span>
+    </header>
+    <div class="card-body table-wrap" id="snap-table">
+      <p class="dim">加载中…</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <header class="card-head">
+      <h2>快照内容</h2>
+      <span class="dim" id="snap-browse-title">选择上方快照查看</span>
+    </header>
+    <div class="card-body table-wrap" id="snap-tree">
+      <p class="dim">尚未选择快照</p>
+    </div>
+  </section>
+</section>

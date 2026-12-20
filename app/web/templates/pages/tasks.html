@@ -1,0 +1,24 @@
+<section class="page" data-page="tasks">
+  <div class="page-head">
+    <div>
+      <h1>任务</h1>
+      <p class="dim">每个任务对应一个 restic 仓库与一组源目录</p>
+    </div>
+    <div class="head-actions">
+      <button class="btn" data-action="reload-config" title="重新读取 data/config/tasks">热重载配置</button>
+      <a class="btn btn-primary" href="/tasks/new" data-link>新建任务</a>
+    </div>
+  </div>
+
+  <div class="alert-stack" id="tasks-alerts"></div>
+
+  <section class="card">
+    <header class="card-head">
+      <h2>任务列表</h2>
+      <span class="dim" id="tasks-count"></span>
+    </header>
+    <div class="card-body table-wrap" id="tasks-table">
+      <p class="dim">加载中…</p>
+    </div>
+  </section>
+</section>

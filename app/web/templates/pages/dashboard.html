@@ -1,0 +1,43 @@
+<section class="page" data-page="dashboard">
+  <div class="page-head">
+    <div>
+      <h1>总览</h1>
+      <p class="dim">备份健康、计划执行与最近结果</p>
+    </div>
+    <div class="head-actions">
+      <button class="btn" data-action="refresh">刷新</button>
+      <a class="btn btn-primary" href="/tasks/new" data-link>新建任务</a>
+    </div>
+  </div>
+
+  <div class="alert-stack" id="dash-alerts"></div>
+
+  <div class="stat-grid" id="dash-stats">
+    <div class="stat skeleton"></div>
+    <div class="stat skeleton"></div>
+    <div class="stat skeleton"></div>
+    <div class="stat skeleton"></div>
+  </div>
+
+  <div class="split">
+    <section class="card">
+      <header class="card-head">
+        <h2>任务健康</h2>
+        <span class="dim" id="dash-task-count"></span>
+      </header>
+      <div class="card-body" id="dash-tasks">
+        <p class="dim">加载中…</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <header class="card-head">
+        <h2>最近运行</h2>
+        <a class="link" href="/logs" data-link>查看全部日志</a>
+      </header>
+      <div class="card-body" id="dash-runs">
+        <p class="dim">加载中…</p>
+      </div>
+    </section>
+  </div>
+</section>

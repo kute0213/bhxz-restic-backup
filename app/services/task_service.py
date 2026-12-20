@@ -1,0 +1,445 @@
+"""任务配置服务：校验、路径解析、原子保存与热重载。"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+import threading
+import time
+from typing import TYPE_CHECKING, Any
+
+from app.security import path_guard
+from app.storage import config_store, dao
+from app.utils import cronutil
+
+if TYPE_CHECKING:  # pragma: no cover
+    from app.services import Services
+
+ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
+EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+SUBSET_PATTERN = re.compile(r"^(\d+(\.\d+)?%|\d+/\d+|\d+(\.\d+)?[kKmMgGtT])$")
+RESERVED_TAGS = {"full"}
+
+
+class TaskError(ValueError):
+    def __init__(self, message: str, field: str | None = None) -> None:
+        super().__init__(message)
+        self.message = message
+        self.field = field
+
+
+def _as_str(value: Any, field: str, *, max_len: int = 200, allow_empty: bool = False) -> str:
+    text = "" if value is None else str(value).strip()
+    if not text and not allow_empty:
+        raise TaskError(f"{field} 不能为空", field)
+    if len(text) > max_len:
+        raise TaskError(f"{field} 长度不能超过 {max_len}", field)
+    if "\n" in text or "\r" in text:
+        raise TaskError(f"{field} 不能包含换行", field)
+    return text
+
+
+def _as_int(value: Any, field: str, minimum: int, maximum: int) -> int:
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        raise TaskError(f"{field} 必须是整数", field) from None
+    if number < minimum or number > maximum:
+        raise TaskError(f"{field} 必须在 {minimum}~{maximum} 之间", field)
+    return number
+
+
+def _as_bool(value: Any, default: bool = False) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in ("1", "true", "yes", "on")
+
+
+def _str_list(value: Any, field: str) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list):
+        raise TaskError(f"{field} 必须是数组", field)
+    result: list[str] = []
+    for item in value:
+        text = _as_str(item, field, max_len=500)
+        if text not in result:
+            result.append(text)
+    return result
+
+
+class TaskService:
+    def __init__(self, services: "Services") -> None:
+        self.services = services
+        self._tasks: dict[str, dict] = {}
+        self._errors: list[str] = []
+        self._signature: tuple[float, float] | None = None
+        self._loaded = False
+        self._lock = threading.RLock()
+
+    # ------------------------------------------------------------ 读取
+
+    def ensure_loaded(self) -> None:
+        if not self._loaded:
+            self.reload(force=True)
+
+    def reload(self, force: bool = False) -> dict:
+        with self._lock:
+            signature = config_store.signature()
+            if not force and self._loaded and signature == self._signature:
+                return {"ok": True, "changed": False, "added": [], "updated": [], "removed": [], "errors": []}
+
+            raw_tasks, parse_errors = config_store.load_tasks_raw()
+            tasks: dict[str, dict] = {}
+            errors: list[str] = list(parse_errors)
+            for task_id, raw in raw_tasks.items():
+                try:
+                    tasks[task_id] = self._normalize(raw, task_id, tasks)
+                except (TaskError, path_guard.PathError, ValueError) as exc:
+                    errors.append(f"{task_id}: {exc}")
+
+            if errors:
+                self.services.log_store.error(
+                    "config",
+                    "config.reload_failed",
+                    "配置重载失败，保留旧配置：" + "；".join(errors[:5]),
+                )
+                return {
+                    "ok": False,
+                    "changed": False,
+                    "added": [],
+                    "updated": [],
+                    "removed": [],
+                    "errors": errors,
+                }
+
+            old_ids = set(self._tasks)
+            new_ids = set(tasks)
+            added = sorted(new_ids - old_ids)
+            removed = sorted(old_ids - new_ids)
+            updated = sorted(
+                task_id
+                for task_id in new_ids & old_ids
+                if _fingerprint(tasks[task_id]) != _fingerprint(self._tasks[task_id])
+            )
+
+            self._tasks = tasks
+            self._errors = []
+            self._signature = signature
+            self._loaded = True
+
+            for task_id, task in tasks.items():
+                dao.upsert_task_index(
+                    task_id,
+                    task["name"],
+                    task["enabled"],
+                    task["repository_effective"],
+                    task["password_file_effective"],
+                    _fingerprint(task),
+                    task.get("config_mtime") or 0.0,
+                )
+            for task_id in removed:
+                dao.delete_task_index(task_id)
+
+            if added or removed or updated:
+                self.services.log_store.info(
+                    "config",
+                    "config.reloaded",
+                    f"配置已重载：新增 {len(added)}，更新 {len(updated)}，移除 {len(removed)}",
+                )
+            return {
+                "ok": True,
+                "changed": bool(added or removed or updated),
+                "added": added,
+                "updated": updated,
+                "removed": removed,
+                "errors": [],
+            }
+
+    def list_tasks(self) -> list[dict]:
+        self.ensure_loaded()
+        with self._lock:
+            return [dict(task) for _, task in sorted(self._tasks.items())]
+
+    def get(self, task_id: str) -> dict:
+        self.ensure_loaded()
+        with self._lock:
+            task = self._tasks.get(task_id)
+            if not task:
+                raise TaskError(f"任务不存在：{task_id}", "id")
+            return dict(task)
+
+    def exists(self, task_id: str) -> bool:
+        self.ensure_loaded()
+        with self._lock:
+            return task_id in self._tasks
+
+    @property
+    def errors(self) -> list[str]:
+        return list(self._errors)
+
+    # ------------------------------------------------------------ 校验
+
+
+    def _normalize(self, raw: dict, task_id: str, others: dict[str, dict]) -> dict:
+        app_config = self.services.app_config
+        paths_cfg = app_config["paths"]
+        backup_root = str(paths_cfg["backup_root"])
+        passwords_root = str(paths_cfg["passwords_root"])
+
+        resolved_id = _as_str(raw.get("id") or task_id, "id", max_len=40)
+        if not ID_PATTERN.match(resolved_id):
+            raise TaskError("id 只能是小写字母、数字与短横线，长度 2~40", "id")
+        if resolved_id != task_id:
+            raise TaskError("id 必须与文件名一致，创建后不可修改", "id")
+
+        name = _as_str(raw.get("name"), "name", max_len=80)
+        description = str(raw.get("description") or "").strip()[:500]
+        enabled = _as_bool(raw.get("enabled"), True)
+
+        sources_raw = raw.get("source_paths") or []
+        if not isinstance(sources_raw, list) or not sources_raw:
+            raise TaskError("至少需要一个源路径", "source_paths")
+        sources: list[str] = []
+        for index, item in enumerate(sources_raw):
+            text = _as_str(item, f"source_paths[{index}]", max_len=500)
+            try:
+                path_guard.validate_source_path(text)
+            except path_guard.PathError as exc:
+                raise TaskError(str(exc), f"source_paths[{index}]") from None
+            if any(path_guard.is_same(text, existing) for existing in sources):
+                raise TaskError(f"源路径重复：{text}", f"source_paths[{index}]")
+            sources.append(text)
+
+        repository_raw = raw.get("repository")
+        repository = str(repository_raw).strip() if repository_raw not in (None, "") else None
+        if repository and not path_guard.is_absolute(repository):
+            raise TaskError("自定义仓库路径必须是绝对路径", "repository")
+
+        password_raw = raw.get("password_file")
+        password_file = str(password_raw).strip() if password_raw not in (None, "") else None
+        if password_file and not path_guard.is_absolute(password_file):
+            raise TaskError("密码文件必须是绝对路径", "password_file")
+
+        excludes = _str_list(raw.get("exclude_patterns"), "exclude_patterns")
+        tags = [tag for tag in _str_list(raw.get("tags"), "tags") if tag.lower() not in RESERVED_TAGS]
+        for tag in tags:
+            if re.search(r"\s", tag):
+                raise TaskError(f"标签不能包含空格：{tag}", "tags")
+
+        schedule = raw.get("schedule") or {}
+        cron = _as_str(schedule.get("cron"), "schedule.cron", max_len=120)
+        try:
+            cronutil.validate(cron, app_config["app"]["timezone"])
+        except ValueError as exc:
+            raise TaskError(str(exc), "schedule.cron") from None
+        interval = cronutil.min_interval_seconds(cron, app_config["app"]["timezone"])
+        if interval is not None and interval < 300:
+            raise TaskError("计划间隔不能小于 5 分钟", "schedule.cron")
+        timezone = str(schedule.get("timezone") or app_config["app"]["timezone"])
+
+        full_raw = raw.get("full_backup") or {}
+        full_enabled = _as_bool(full_raw.get("enabled"), False)
+        full_cron = str(full_raw.get("cron") or "0 4 * * 0")
+        if full_enabled:
+            try:
+                cronutil.validate(full_cron, timezone)
+            except ValueError as exc:
+                raise TaskError(str(exc), "full_backup.cron") from None
+
+        retention_raw = raw.get("retention") or {}
+        retention = {
+            "keep_daily": _as_int(retention_raw.get("keep_daily", 7), "retention.keep_daily", 0, 365),
+            "keep_weekly": _as_int(retention_raw.get("keep_weekly", 4), "retention.keep_weekly", 0, 365),
+            "keep_monthly": _as_int(retention_raw.get("keep_monthly", 6), "retention.keep_monthly", 0, 365),
+            "keep_tag_full": _as_bool(retention_raw.get("keep_tag_full"), True),
+            "auto_prune": _as_bool(retention_raw.get("auto_prune"), True),
+        }
+        if not any(retention[key] for key in ("keep_daily", "keep_weekly", "keep_monthly")):
+            raise TaskError("保留数量不能全部为 0", "retention.keep_daily")
+
+        verify_raw = raw.get("verify") or {}
+        verify = {
+            "check_cron": str(verify_raw.get("check_cron") or "0 5 * * 6"),
+            "restore_test_cron": str(verify_raw.get("restore_test_cron") or "0 6 1 * *"),
+            "restore_test_cron_enabled": _as_bool(verify_raw.get("restore_test_cron_enabled"), False),
+            "read_data_subset": str(verify_raw.get("read_data_subset") or "").strip() or None,
+            "verify_paths": _str_list(verify_raw.get("verify_paths"), "verify.verify_paths"),
+        }
+        for key in ("check_cron", "restore_test_cron"):
+            try:
+                cronutil.validate(verify[key], timezone)
+            except ValueError as exc:
+                raise TaskError(str(exc), f"verify.{key}") from None
+        if verify["read_data_subset"] and not SUBSET_PATTERN.match(verify["read_data_subset"]):
+            raise TaskError("抽样比例格式应为 5% 或 1/3 或 256M", "verify.read_data_subset")
+
+        notify_raw = raw.get("notify") or {}
+        min_level = str(notify_raw.get("min_level") or "error").lower()
+        if min_level not in ("error", "warn"):
+            raise TaskError("notify.min_level 只能是 error 或 warn", "notify.min_level")
+        extra_recipients = _str_list(notify_raw.get("extra_recipients"), "notify.extra_recipients")
+        for recipient in extra_recipients:
+            if not EMAIL_PATTERN.match(recipient):
+                raise TaskError(f"收件人格式不正确：{recipient}", "notify.extra_recipients")
+        notify = {
+            "enabled": _as_bool(notify_raw.get("enabled"), True),
+            "min_level": min_level,
+            "extra_recipients": extra_recipients,
+        }
+
+        # ---- 路径解析：留空则落到统一备份位置 / 密码目录 ----
+        if repository:
+            repository_effective = repository
+        else:
+            repository_effective = _join(backup_root, resolved_id)
+        if password_file:
+            password_file_effective = password_file
+        else:
+            password_file_effective = _join(passwords_root, f"{resolved_id}.key")
+
+        try:
+            path_guard.validate_repository(repository_effective, sources)
+        except path_guard.PathError as exc:
+            raise TaskError(f"{exc}；请修改统一备份位置或改用自定义目录", "repository") from None
+        if path_guard.is_drive_root(password_file_effective):
+            raise TaskError("密码文件不能指向盘符根目录", "password_file")
+
+        for other_id, other in others.items():
+            if other_id == resolved_id:
+                continue
+            if path_guard.is_same(repository_effective, other["repository_effective"]):
+                raise TaskError(
+                    f"仓库路径与其他任务重复：{other_id} -> {repository_effective}", "repository"
+                )
+
+        try:
+            mtime = config_store.task_path(resolved_id).stat().st_mtime
+        except OSError:
+            mtime = time.time()
+
+        return {
+            "id": resolved_id,
+            "name": name,
+            "description": description,
+            "enabled": enabled,
+            "repository": repository,
+            "repository_effective": repository_effective,
+            "repository_mode": "custom" if repository else "default",
+            "password_file": password_file,
+            "password_file_effective": password_file_effective,
+            "source_paths": sources,
+            "exclude_patterns": excludes,
+            "tags": tags,
+            "schedule": {"cron": cron, "timezone": timezone},
+            "full_backup": {"enabled": full_enabled, "cron": full_cron},
+            "retention": retention,
+            "verify": verify,
+            "notify": notify,
+            "config_mtime": mtime,
+        }
+
+    def validate(self, payload: dict, task_id: str | None = None) -> dict:
+        self.ensure_loaded()
+        with self._lock:
+            others = dict(self._tasks)
+            if task_id:
+                others.pop(task_id, None)
+            normalized_id = task_id or str(payload.get("id") or "").strip()
+            return self._normalize({**payload, "id": normalized_id}, normalized_id, others)
+
+    # ------------------------------------------------------------ 写入
+
+    def save(self, payload: dict, task_id: str | None = None) -> dict:
+        task = self.validate(payload, task_id)
+        try:
+            created = path_guard.ensure_password_file(task["password_file_effective"])
+        except OSError as exc:
+            raise TaskError(f"无法创建密码文件：{exc}", "password_file") from None
+
+        config_store.write_task(task["id"], _to_file_dict(task))
+        self.reload(force=True)
+        self.services.scheduler_service.sync()
+
+        actor = "admin"
+        dao.add_audit(
+            actor,
+            "task.create" if task_id is None else "task.update",
+            task["id"],
+            {"repository": task["repository_effective"], "password_file_created": created},
+        )
+        self.services.log_store.info(
+            "config",
+            "task.saved",
+            f"任务已保存：{task['id']}（仓库 {task['repository_effective']}）",
+            task_id=task["id"],
+        )
+        return self.get(task["id"])
+
+    def set_enabled(self, task_id: str, enabled: bool) -> dict:
+        current = self.get(task_id)
+        payload = _to_file_dict(current)
+        payload["enabled"] = bool(enabled)
+        return self.save(payload, task_id)
+
+    def delete(self, task_id: str) -> None:
+        self.get(task_id)
+        config_store.delete_task_file(task_id)
+        dao.delete_task_index(task_id)
+        self.reload(force=True)
+        self.services.scheduler_service.sync()
+        dao.add_audit("admin", "task.delete", task_id, {})
+        self.services.log_store.warn("config", "task.deleted", f"任务已删除：{task_id}", task_id=task_id)
+
+    # ------------------------------------------------------------ 其他
+
+    def default_paths(self) -> dict:
+        app_config = self.services.app_config
+        return {
+            "backup_root": app_config["paths"]["backup_root"],
+            "passwords_root": app_config["paths"]["passwords_root"],
+            "temp_root": app_config["paths"]["temp_root"],
+        }
+
+    def suggest_repository(self, task_id: str) -> str:
+        return _join(self.services.app_config["paths"]["backup_root"], task_id or "<task-id>")
+
+
+def _join(base: str, child: str) -> str:
+    separator = "\\" if re.match(r"^[A-Za-z]:[\\/]", base) or "\\" in base else "/"
+    return f"{base.rstrip('/\\')}{separator}{child}"
+
+
+def _fingerprint(task: dict) -> str:
+    keys = ("name", "enabled", "repository", "password_file", "source_paths", "exclude_patterns", "tags")
+    payload = "|".join(str(task.get(key)) for key in keys)
+    payload += str(task.get("schedule")) + str(task.get("retention")) + str(task.get("verify"))
+    payload += str(task.get("full_backup")) + str(task.get("notify"))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
+
+
+def _to_file_dict(task: dict) -> dict:
+    return {
+        "id": task["id"],
+        "name": task["name"],
+        "description": task.get("description") or "",
+        "enabled": bool(task["enabled"]),
+        "repository": task.get("repository"),
+        "password_file": task.get("password_file"),
+        "source_paths": list(task["source_paths"]),
+        "exclude_patterns": list(task["exclude_patterns"]),
+        "tags": list(task["tags"]),
+        "schedule": {
+            "cron": task["schedule"]["cron"],
+            "timezone": task["schedule"]["timezone"],
+        },
+        "full_backup": {
+            "enabled": bool(task["full_backup"]["enabled"]),
+            "cron": task["full_backup"]["cron"],
+        },
+        "retention": dict(task["retention"]),
+        "verify": dict(task["verify"]),
+        "notify": dict(task["notify"]),
+    }

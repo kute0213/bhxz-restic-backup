@@ -1,0 +1,67 @@
+# 更新日志
+
+本文件记录本系统的所有重要变更，格式参考 Keep a Changelog，版本号遵循语义化版本。
+
+## [Unreleased]
+
+### Planned
+- 远程仓库支持（SFTP / S3）与连接测试
+- 快照文件级浏览与单文件恢复向导
+- 备份容量趋势图与周报（DuckDB 聚合）
+- 多操作员账号体系（当前明确不做）
+
+---
+
+## [0.2.0] - 2026-12-20
+
+### Added
+- 可运行代码，落地 v0.1 文档中的全部设计：
+  - `app/core`：`command.py` 全参数显式构建 restic 命令；`runner.py` 流式读取、超时/取消、进程树终止；`parser.py` 解析 `backup/snapshots/check/forget` 的 NDJSON 与数组输出；`errors.py` 退出码与磁盘满/VSS/锁/密码等错误映射。
+  - `app/storage`：`config_store` YAML 原子写与 mtime 热重载；`sqlite` + `dao` 提供任务索引、运行记录、快照缓存、设置、告警发件箱、审计；`log_store` 为 DuckDB 单写线程批量入库与查询/导出。
+  - `app/services`：任务校验与路径解析（默认仓库 `<backup_root>/<task_id>`）、备份编排（init → backup → 统计 → 触发保留）、保留策略（forget + 可选 prune）、校验（check / restore-test）、恢复、告警（冷却、重试、发件箱）、邮件、主进程内 APScheduler 调度、统一备份位置迁移。
+  - `app/api`：认证、任务、运行、快照、恢复、校验、日志、设置、系统九组 JSON 接口与统一错误结构。
+  - `app/web`：Jinja2 首屏 + `/partials/*` 片段 + History API 无刷新路由，MCSM 风格深色面板（总览、任务、任务向导、任务详情、快照、恢复、校验、日志、设置）。
+  - `app/security`：PBKDF2 单管理员密码、会话与登录限流、Fernet 加密 SMTP 口令、路径重叠与盘符根校验、密码文件自动生成与权限收紧。
+  - `cli.py`：`serve / run-task / check / forget / restore / reload / reset-password`。
+- 首次启动自动生成 `data/config/app.yaml`、SQLite 表结构、`data/cache/secret.key` 与默认管理员密码哈希。
+- 启动自检：restic 可用性与版本、管理员权限、数据目录、残留 `running` 运行标记为 `interrupted`。
+
+### Fixed
+- 修正 cron 星期编号：标准 crontab `0/7=周日` 与 APScheduler `0=周一` 的差异，避免周计划错位一天。
+- `forget --json` 按「分组 + remove 数组」解析，正确统计被删除快照。
+- 同一任务的备份、清理、校验、恢复统一使用同一把任务锁，避免 restic 仓库锁冲突导致 `REPO_LOCKED`。
+
+### Notes
+- 未建立自动化测试目录，正确性由 `docs/VERIFICATION.md` 实机验收保障；开发期已用真实 restic 0.19 验证备份、全量基线、check、restore-test、恢复与保留策略。
+
+---
+
+## [0.1.0] - 2026-12-20
+
+### Added
+- 设计文档体系落定：
+  - `docs/PLAN.md` 执行计划（目标、边界、已确认决策、目录结构、关键流程、实施阶段与验收标准、风险对策）
+  - `docs/ARCHITECTURE.md` 分层架构、进程与线程模型、请求链路、运行状态机、restic 错误码映射、数据一致性策略
+  - `docs/CONFIG.md` 应用配置与任务配置全字段规范、校验与热重载规则、cron 与界面计划映射
+  - `docs/API.md` 认证、任务、运行记录、日志、快照、恢复、校验、设置、系统、片段路由全量接口契约
+  - `docs/SECURITY.md` 源数据只读、路径防护、认证、密钥保护、命令执行安全、审计硬约束
+  - `docs/OPERATIONS.md` 常驻部署（NSSM）、日常操作、告警规则、故障处理、容量规划、灾备要点
+  - `docs/VERIFICATION.md` Windows 首次并行验证清单（含源目录零改动的 SHA256 证明流程）
+  - `docs/README.md` 安装 restic、初始化仓库、配置任务、常驻服务、首次并行验证
+- 关键设计决策：
+  - 备份引擎使用 restic，Python 仅编排；Windows 强制 `--use-fs-snapshot`
+  - 「增量快照 + 定期全量」通过 `full` 标签基线 + `--keep-tag full` 实现
+  - 任务配置以 `data/config/tasks/*.yaml` 为唯一真实源，SQLite 只存运行时元数据，DuckDB 存结构化日志
+  - 仅内置调度（APScheduler），面板进程常驻；仓库仅支持本地磁盘
+  - 前端 Jinja2 模板 + JSON API，History API 实现无刷新切页
+
+### Changed
+- 调度方案确认为**主进程内定时**：APScheduler 运行在 Flask 主进程，不另起调度进程，也不再保留「用 Windows 计划任务拉起 `cli.py run-task`」的降级方案（已从 README 与运维手册删除）。
+- 常驻部署文档只保留一种方式：NSSM 守护主进程，仅负责存活与崩溃重启，不承担定时职责；删除「开机启动快捷方式」备选。
+- 备份位置改为**统一备份位置**（`paths.backup_root`）：任务 `repository` 可留空，默认落到 `<backup_root>/<task_id>`；`password_file` 留空默认 `<passwords_root>/<task_id>.key`；解析后的绝对路径写入 `repository_effective`，命令层只接受解析结果。
+- 修改统一备份位置新增影响预览与两种处理方式（仅影响新建任务 / 全部跟随并迁移），并要求目标盘空间校验。
+- `paths.repos_root` 重命名为 `paths.backup_root`，全部示例路径（`D:/backup/repos/<id>`）改为 `D:/backup/<id>`。
+
+### Notes
+- 本版本仅交付文档，`app/` 代码目录尚未创建，按 `PLAN.md` 的 P0–P6 阶段实施。
+- 未建立自动化测试目录，正确性由 `docs/VERIFICATION.md` 的实机验收清单保障。

@@ -1,0 +1,138 @@
+"""设置接口：SMTP、告警、系统信息、统一备份位置。"""
+
+from __future__ import annotations
+
+from flask import Blueprint
+
+from app import settings
+from app.api.common import ApiError, audit, body, login_required, ok, services
+from app.services import mailer
+from app.storage import config_store, dao
+
+bp = Blueprint("settings_api", __name__, url_prefix="/api/settings")
+
+
+@bp.get("")
+@login_required
+def get_settings():
+    svc = services()
+    alerts_cfg = svc.app_config.get("alerts", {})
+    return ok(
+        {
+            "smtp": mailer.mail_settings_masked(),
+            "alerts": {
+                "enabled": bool(alerts_cfg.get("enabled", True)),
+                "recipients": mailer.load_recipients(),
+                "min_level": alerts_cfg.get("min_level", "error"),
+                "cooldown_minutes": int(alerts_cfg.get("cooldown_minutes", 30)),
+                "max_attempts": int(alerts_cfg.get("max_attempts", 3)),
+            },
+            "storage": svc.storage_service.summary(),
+            "system": {
+                "hostname": svc.app_config["app"].get("hostname"),
+                "timezone": svc.app_config["app"].get("timezone"),
+                "base_url": dao.get_setting("system.base_url") or "",
+                "max_concurrent_tasks": svc.app_config["app"].get("max_concurrent_tasks"),
+                "task_timeout_minutes": svc.app_config["app"].get("task_timeout_minutes"),
+            },
+            "admin": {
+                "username": settings.ADMIN_USERNAME,
+                "password_updated_at": dao.get_setting("admin.password_updated_at"),
+            },
+        }
+    )
+
+
+@bp.put("")
+@login_required
+def update_settings():
+    data = body()
+    svc = services()
+
+    if isinstance(data.get("smtp"), dict):
+        mailer.save_mail_settings(data["smtp"])
+
+    if isinstance(data.get("alerts"), dict):
+        alerts = data["alerts"]
+        if "recipients" in alerts and isinstance(alerts["recipients"], list):
+            mailer.save_recipients([str(item) for item in alerts["recipients"]])
+        config = config_store.load_app_config()
+        section = config.setdefault("alerts", {})
+        if "enabled" in alerts:
+            section["enabled"] = bool(alerts["enabled"])
+        if "min_level" in alerts:
+            level = str(alerts["min_level"]).lower()
+            if level not in ("error", "warn"):
+                raise ApiError("VALIDATION_FAILED", "min_level 只能是 error 或 warn", 422, "alerts.min_level")
+            section["min_level"] = level
+        if "cooldown_minutes" in alerts:
+            try:
+                section["cooldown_minutes"] = max(0, int(alerts["cooldown_minutes"]))
+            except (TypeError, ValueError):
+                raise ApiError("VALIDATION_FAILED", "冷却时间必须是整数", 422, "alerts.cooldown_minutes") from None
+        config_store.save_app_config(config)
+        svc.reload_all(force=True)
+
+    if isinstance(data.get("system"), dict):
+        system = data["system"]
+        if "base_url" in system:
+            dao.set_setting("system.base_url", str(system["base_url"]).strip())
+        if "hostname" in system:
+            config = config_store.load_app_config()
+            config.setdefault("app", {})["hostname"] = str(system["hostname"]).strip()
+            config_store.save_app_config(config)
+            svc.reload_all(force=True)
+
+    audit("settings.update")
+    return ok({"saved": True})
+
+
+@bp.post("/mail/test")
+@login_required
+def mail_test():
+    data = body()
+    recipients = [str(item).strip() for item in (data.get("to") or []) if str(item).strip()]
+    if not recipients:
+        recipients = mailer.load_recipients()
+    if not recipients:
+        raise ApiError("VALIDATION_FAILED", "请先填写收件人", 422, "to")
+    try:
+        services().alert_service.send_test(recipients)
+    except Exception as exc:  # noqa: BLE001
+        raise ApiError("MAIL_FAILED", f"测试邮件发送失败：{exc}", 500) from None
+    audit("settings.mail_test", detail={"to": recipients})
+    return ok({"sent": True, "to": recipients})
+
+
+@bp.post("/mail/test-saved")
+@login_required
+def mail_test_saved():
+    recipients = mailer.load_recipients()
+    if not recipients:
+        raise ApiError("VALIDATION_FAILED", "尚未配置收件人列表", 422, "recipients")
+    try:
+        services().alert_service.send_test(recipients)
+    except Exception as exc:  # noqa: BLE001
+        raise ApiError("MAIL_FAILED", f"测试邮件发送失败：{exc}", 500) from None
+    audit("settings.mail_test_saved", detail={"to": recipients})
+    return ok({"sent": True, "to": recipients})
+
+
+@bp.get("/storage")
+@login_required
+def get_storage():
+    return ok(services().storage_service.summary())
+
+
+@bp.put("/storage")
+@login_required
+def update_storage():
+    data = body()
+    root = str(data.get("backup_root") or "").strip()
+    mode = str(data.get("apply_mode") or "new_only")
+    dry_run = bool(data.get("dry_run", True))
+    svc = services()
+    result = svc.storage_service.update(root, apply_mode=mode, dry_run=dry_run)
+    if not dry_run:
+        audit("settings.storage", "backup_root", {"new_root": root, "mode": mode})
+    return ok(result)

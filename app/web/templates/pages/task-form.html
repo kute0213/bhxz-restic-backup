@@ -1,0 +1,227 @@
+<section class="page" data-page="task-form">
+  <div class="page-head">
+    <div>
+      <h1 id="form-title">新建任务</h1>
+      <p class="dim">保存后立即生效并写入 data/config/tasks/&lt;id&gt;.yaml</p>
+    </div>
+    <div class="head-actions">
+      <a class="btn" href="/tasks" data-link>返回列表</a>
+      <button class="btn" type="button" data-action="validate">仅校验</button>
+      <button class="btn btn-primary" type="submit" form="task-form">保存任务</button>
+    </div>
+  </div>
+
+  <div class="alert-stack" id="form-alerts"></div>
+
+  <form id="task-form" class="form-grid" autocomplete="off">
+    <section class="card">
+      <header class="card-head"><h2>基本信息</h2></header>
+      <div class="card-body form-body">
+        <div class="field-row">
+          <label class="field">
+            <span>任务 ID</span>
+            <input class="input mono" id="f-id" name="id" placeholder="prod-web" required>
+            <small class="dim">小写字母、数字与短横线，创建后不可修改</small>
+          </label>
+          <label class="field">
+            <span>任务名称</span>
+            <input class="input" id="f-name" name="name" placeholder="生产 Web 站点" required>
+          </label>
+        </div>
+        <label class="field">
+          <span>说明</span>
+          <input class="input" id="f-description" name="description" placeholder="可选">
+        </label>
+        <label class="check">
+          <input type="checkbox" id="f-enabled" checked>
+          <span>启用（禁用后不再按计划执行，仍可手动运行）</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <header class="card-head"><h2>备份位置与源目录</h2></header>
+      <div class="card-body form-body">
+        <div class="radio-row">
+          <label class="check">
+            <input type="radio" name="repo-mode" value="default" id="f-repo-default" checked>
+            <span>使用统一备份位置（推荐）</span>
+          </label>
+          <label class="check">
+            <input type="radio" name="repo-mode" value="custom" id="f-repo-custom">
+            <span>自定义目录</span>
+          </label>
+        </div>
+        <label class="field">
+          <span>仓库路径</span>
+          <input class="input mono" id="f-repository" placeholder="" disabled>
+          <small class="dim" id="repo-hint"></small>
+        </label>
+        <label class="field">
+          <span>源目录（每行一个，必须是存在的绝对路径）</span>
+          <textarea class="input mono" id="f-sources" rows="4" placeholder="D:/inetpub/wwwroot"></textarea>
+          <small class="dim">备份过程只读取源目录，不会修改、移动或删除任何源文件</small>
+        </label>
+        <label class="field">
+          <span>排除规则（每行一个，传给 restic --exclude）</span>
+          <textarea class="input mono" id="f-excludes" rows="3" placeholder="*/node_modules"></textarea>
+        </label>
+        <label class="field">
+          <span>标签（逗号分隔，写入 restic --tag）</span>
+          <input class="input" id="f-tags" placeholder="prod, web">
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <header class="card-head"><h2>计划</h2></header>
+      <div class="card-body form-body">
+        <div class="sched" data-sched="schedule">
+          <select class="input" data-role="mode">
+            <option value="daily">每天</option>
+            <option value="weekly">每周</option>
+            <option value="monthly">每月</option>
+            <option value="custom">自定义 cron</option>
+          </select>
+          <select class="input" data-role="weekday">
+            <option value="0">周日</option>
+            <option value="1">周一</option>
+            <option value="2">周二</option>
+            <option value="3">周三</option>
+            <option value="4">周四</option>
+            <option value="5">周五</option>
+            <option value="6">周六</option>
+          </select>
+          <input class="input" type="number" min="1" max="28" value="1" data-role="day" title="每月第几天">
+          <input class="input" type="time" value="03:00" data-role="time">
+          <input class="input mono" data-role="cron" placeholder="0 3 * * *" title="cron：分 时 日 月 周">
+        </div>
+        <p class="dim" data-role="desc" id="sched-desc">每天 03:00</p>
+
+        <div class="divider"></div>
+          <label class="check">
+            <input type="checkbox" id="f-full-enabled">
+            <span>每周打一个全量基线快照（tag=full，保留策略强制保底）</span>
+          </label>
+        <div class="sched" data-sched="full" data-default="0 4 * * 0">
+          <select class="input" data-role="mode">
+            <option value="daily">每天</option>
+            <option value="weekly" selected>每周</option>
+            <option value="monthly">每月</option>
+            <option value="custom">自定义 cron</option>
+          </select>
+          <select class="input" data-role="weekday">
+            <option value="0">周日</option>
+            <option value="1">周一</option>
+            <option value="2">周二</option>
+            <option value="3">周三</option>
+            <option value="4">周四</option>
+            <option value="5">周五</option>
+            <option value="6">周六</option>
+          </select>
+          <input class="input" type="number" min="1" max="28" value="1" data-role="day" title="每月第几天">
+          <input class="input" type="time" value="04:00" data-role="time">
+          <input class="input mono" data-role="cron" placeholder="0 4 * * 0">
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <header class="card-head"><h2>保留策略</h2></header>
+      <div class="card-body form-body">
+        <div class="field-row">
+          <label class="field"><span>保留每日快照</span><input class="input" type="number" id="f-keep-daily" value="7" min="0" max="365"></label>
+          <label class="field"><span>保留每周快照</span><input class="input" type="number" id="f-keep-weekly" value="4" min="0" max="365"></label>
+          <label class="field"><span>保留每月快照</span><input class="input" type="number" id="f-keep-monthly" value="6" min="0" max="365"></label>
+        </div>
+        <label class="check">
+          <input type="checkbox" id="f-keep-tag-full" checked>
+          <span>保留 full 标签的全量基线（--keep-tag full）</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="f-auto-prune" checked>
+          <span>forget 后自动执行 prune（清理未引用数据）</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
+      <header class="card-head"><h2>校验</h2></header>
+      <div class="card-body form-body">
+        <div class="sched" data-sched="verify" data-default="0 5 * * 6">
+          <select class="input" data-role="mode">
+            <option value="daily">每天</option>
+            <option value="weekly" selected>每周</option>
+            <option value="monthly">每月</option>
+            <option value="custom">自定义 cron</option>
+          </select>
+          <select class="input" data-role="weekday">
+            <option value="0">周日</option>
+            <option value="1">周一</option>
+            <option value="2">周二</option>
+            <option value="3">周三</option>
+            <option value="4">周四</option>
+            <option value="5">周五</option>
+            <option value="6">周六</option>
+          </select>
+          <input class="input" type="number" min="1" max="28" value="1" data-role="day" title="每月第几天">
+          <input class="input" type="time" value="05:00" data-role="time">
+          <input class="input mono" data-role="cron" placeholder="0 5 * * 6">
+        </div>
+        <p class="dim">restic check 计划（结构校验，抽样比例见下）</p>
+        <div class="divider"></div>
+        <label class="check">
+          <input type="checkbox" id="f-restore-test-enabled">
+          <span>定期恢复演练（恢复到临时目录 → 校验关键文件 → 清理）</span>
+        </label>
+        <div class="sched" data-sched="restoretest" data-default="0 6 1 * *">
+          <select class="input" data-role="mode">
+            <option value="daily">每天</option>
+            <option value="weekly">每周</option>
+            <option value="monthly" selected>每月</option>
+            <option value="custom">自定义 cron</option>
+          </select>
+          <select class="input" data-role="weekday">
+            <option value="0">周日</option>
+            <option value="1">周一</option>
+            <option value="2">周二</option>
+            <option value="3">周三</option>
+            <option value="4">周四</option>
+            <option value="5">周五</option>
+            <option value="6">周六</option>
+          </select>
+          <input class="input" type="number" min="1" max="28" value="1" data-role="day" title="每月第几天">
+          <input class="input" type="time" value="06:00" data-role="time">
+          <input class="input mono" data-role="cron" placeholder="0 6 1 * *">
+        </div>
+        <div class="field-row">
+          <label class="field"><span>抽样读校验</span><input class="input mono" id="f-subset" placeholder="5%" value=""></label>
+          <label class="field"><span>关键文件（每行一个，演练时校验存在）</span><textarea class="input mono" id="f-verify-paths" rows="2" placeholder="D:/inetpub/wwwroot/web.config"></textarea></label>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <header class="card-head"><h2>告警</h2></header>
+      <div class="card-body form-body">
+        <label class="check">
+          <input type="checkbox" id="f-notify-enabled" checked>
+          <span>任务失败时发送邮件（SMTP 在设置页配置）</span>
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>最低级别</span>
+            <select class="input" id="f-notify-level">
+              <option value="error">仅错误</option>
+              <option value="warn">警告及以上</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>额外收件人（逗号分隔）</span>
+            <input class="input" id="f-notify-extra" placeholder="ops@example.com">
+          </label>
+        </div>
+      </div>
+    </section>
+  </form>
+</section>

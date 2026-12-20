@@ -1,0 +1,281 @@
+# 接口契约（API）
+
+> 前缀：`/api`　格式：JSON（`Content-Type: application/json`）　字符集：UTF-8
+> 页面路由（Jinja2）与片段路由（HTML 局部）见 §7，与 API 分离。
+
+---
+
+## 1. 通用约定
+
+### 1.1 鉴权
+
+- 登录成功后服务端下发 HttpOnly + SameSite=Lax 的会话 Cookie。
+- 所有 `/api/**` 与 `/partials/**` 未登录返回 `401`，前端跳转 `/login`。
+- 登录接口限制：同一 IP 连续失败 5 次锁定 5 分钟。
+
+### 1.2 响应结构
+
+成功：
+
+```json
+{ "ok": true, "data": { }, "meta": { } }
+```
+
+失败：
+
+```json
+{
+  "ok": false,
+  "error": {
+    "code": "VALIDATION_FAILED",
+    "message": "source_paths[0] 不是绝对路径",
+    "field": "source_paths[0]",
+    "details": {}
+  }
+}
+```
+
+### 1.3 错误码
+
+| HTTP | code | 含义 |
+|---|---|---|
+| 400 | `BAD_REQUEST` | 参数缺失或语法错误 |
+| 401 | `UNAUTHENTICATED` | 未登录/会话过期 |
+| 403 | `FORBIDDEN` | 未授权操作（如未确认的危险操作） |
+| 404 | `NOT_FOUND` | 对象不存在 |
+| 409 | `CONFLICT` | 重名、任务正忙、仓库已锁 |
+| 422 | `VALIDATION_FAILED` | 字段级校验失败 |
+| 429 | `RATE_LIMITED` | 登录或操作过于频繁 |
+| 500 | `INTERNAL` | 未预期异常（带 `trace_id`） |
+| 503 | `PRECONDITION_FAILED` | restic 缺失、非管理员、磁盘不足 |
+
+### 1.4 分页
+
+`?page=1&page_size=50`，响应 `meta: {page, page_size, total}`，`page_size` 上限 200。
+
+---
+
+## 2. 认证
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/auth/status` | 返回 `{authenticated, username, must_change_password}` |
+| POST | `/api/auth/login` | body `{username, password}`；成功返回 204 并下发 Cookie |
+| POST | `/api/auth/logout` | 注销会话 |
+| POST | `/api/auth/password` | body `{old_password, new_password}`；成功后强制重新登录 |
+
+---
+
+## 3. 任务
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/tasks` | 任务列表（含最近一次运行与下次执行时间） |
+| GET | `/api/tasks/<id>` | 任务详情 + 配置原文 |
+| POST | `/api/tasks` | 新建任务（创建 YAML + 自动生成密码文件 + 索引） |
+| PUT | `/api/tasks/<id>` | 全量更新（校验通过后原子写回，id 不可改） |
+| PATCH | `/api/tasks/<id>/enabled` | body `{enabled: bool}` |
+| DELETE | `/api/tasks/<id>` | 删除任务配置（保留仓库，需 `?confirm=<id>`） |
+| POST | `/api/tasks/<id>/backup` | 立即备份，返回 `{run_id}` |
+| POST | `/api/tasks/<id>/full-backup` | 立即打全量基线，返回 `{run_id}` |
+| POST | `/api/tasks/<id>/forget` | 立即执行保留策略，返回 `{run_id}` |
+| POST | `/api/tasks/validate` | 仅校验配置并返回解析后的实际仓库/密码路径，不写盘 |
+| POST | `/api/tasks/<id>/repo/init` | 手动初始化仓库 |
+| POST | `/api/tasks/<id>/repo/unlock` | 清除仓库锁（危险，需 `confirm=<id>`） |
+| DELETE | `/api/tasks/<id>/repo` | 删除整个本地仓库（需 `confirm=<id>` + 二次密码） |
+
+新建任务请求体（`repository` / `password_file` 可省略，省略即使用统一备份位置下的默认子目录）：
+
+```json
+{
+  "id": "prod-web",
+  "name": "生产 Web 站点",
+  "enabled": true,
+  "repository": null,
+  "password_file": null,
+  "source_paths": ["D:/inetpub/wwwroot"],
+  "exclude_patterns": ["*/node_modules"],
+  "tags": ["prod"],
+  "schedule": { "cron": "0 3 * * *", "timezone": "Asia/Shanghai" },
+  "full_backup": { "enabled": true, "cron": "0 4 * * 0" },
+  "retention": { "keep_daily": 7, "keep_weekly": 4, "keep_monthly": 6, "keep_tag_full": true, "auto_prune": true },
+  "verify": { "check_cron": "0 5 * * 6", "restore_test_cron": "0 6 1 * *", "restore_test_cron_enabled": true, "read_data_subset": "5%", "verify_paths": [] },
+  "notify": { "enabled": true, "min_level": "error", "extra_recipients": [] }
+}
+```
+
+响应与详情均额外返回解析结果，前端据此展示「实际落点」：
+
+```json
+{
+  "ok": true,
+  "data": {
+    "id": "prod-web",
+    "repository": null,
+    "repository_effective": "D:/backup/prod-web",
+    "repository_mode": "default",
+    "password_file": null,
+    "password_file_effective": "data/passwords/prod-web.key",
+    "repo_exists": false
+  }
+}
+```
+
+`repository_mode` 为 `default`（跟随统一备份位置）或 `custom`（任务自定义）。
+
+---
+
+## 4. 运行记录与日志
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/runs` | 过滤：`task_id, kind, status, from, to`；分页 |
+| GET | `/api/runs/<run_id>` | 单条详情（含进度、统计、错误） |
+| POST | `/api/runs/<run_id>/cancel` | 请求取消（发送终止信号并标记 canceled） |
+| GET | `/api/runs/active` | 当前运行中/排队中的运行 |
+| GET | `/api/logs` | DuckDB 日志查询：`level, task_id, run_id, event, q, from, to` + 分页 |
+| GET | `/api/logs/export` | 按同样过滤条件导出 CSV，落 `data/exports/` 并返回下载地址 |
+| GET | `/api/logs/tail?run_id=` | 最近 200 行，用于详情页流式尾随 |
+
+运行记录对象：
+
+```json
+{
+  "id": 128,
+  "task_id": "prod-web",
+  "kind": "backup",
+  "status": "success",
+  "trigger": "schedule",
+  "started_at": "2026-12-20T03:00:02+08:00",
+  "finished_at": "2026-12-20T03:06:41+08:00",
+  "duration_ms": 399000,
+  "exit_code": 0,
+  "snapshot_id": "a1b2c3d4...",
+  "files_new": 1204,
+  "files_changed": 58,
+  "files_unmodified": 90211,
+  "data_added": 734003200,
+  "total_bytes_processed": 88123456789,
+  "progress": {"percent_done": 1.0, "files_done": 91473, "bytes_done": 88123456789},
+  "error_code": null,
+  "error_message": null
+}
+```
+
+---
+
+## 5. 快照与恢复
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/tasks/<id>/snapshots` | 列表（合并 restic 实际结果，刷新缓存） |
+| GET | `/api/tasks/<id>/snapshots/<snapshot_id>` | 快照详情（路径、标签、统计） |
+| GET | `/api/tasks/<id>/snapshots/<snapshot_id>/ls?path=` | 浏览快照内目录（`restic ls --json`） |
+| POST | `/api/tasks/<id>/snapshots/<snapshot_id>/restore` | 恢复，见下 |
+| POST | `/api/tasks/<id>/restore-test` | 恢复演练：恢复到临时目录→校验关键文件→清理，返回 `{run_id}` |
+| GET | `/api/tasks/<id>/diff?from=&to=` | 两个快照差异（`restic diff`），用于容量与变更核对 |
+
+恢复请求体：
+
+```json
+{
+  "snapshot_id": "latest",
+  "target_dir": "D:/restore/prod-web-20261220",
+  "include_paths": [],
+  "overwrite": "always",
+  "confirm_task_id": "prod-web",
+  "cleanup_after": false
+}
+```
+
+约束：
+- `target_dir` 省略 → 服务端生成 `data/temp/restore-<uuid>` 并返回。
+- `target_dir` 为盘符根、与源目录重叠、位于仓库内 → `422`。
+- `confirm_task_id` 必须与任务 `id` 完全一致，否则 `403`。
+- `overwrite` 仅允许 `always | never`；`never` 时目标已有内容直接拒绝。
+
+---
+
+## 6. 校验、设置、系统
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/tasks/<id>/check` | 触发 `restic check`，body 可带 `{read_data_subset:"5%"}` |
+| GET | `/api/verify/summary` | 各任务最近一次 check / 演练结果汇总 |
+| GET | `/api/settings` | 读取设置（SMTP 口令以 `********` 掩码返回） |
+| PUT | `/api/settings` | 更新设置（部分字段可选传，未传保持不变） |
+| POST | `/api/settings/mail/test` | 发送测试邮件，body `{to:[]}` |
+| GET | `/api/settings/mail/test-saved` | 用已保存配置给收件人列表发测试邮件 |
+| GET | `/api/settings/storage` | 统一备份位置：`{backup_root, free_bytes, total_bytes, writable, task_count_default, task_count_custom}` |
+| PUT | `/api/settings/storage` | 修改统一备份位置，body 见下；默认只预览影响，`dry_run=false` 才落盘 |
+| GET | `/api/system/info` | restic 版本、管理员权限、data 目录用量、任务数、运行中数量 |
+| GET | `/api/system/health` | 各任务仓库可读性、磁盘水位、最近失败数 |
+| POST | `/api/system/reload` | 热重载配置，返回变更摘要 `{added:[],updated:[],removed:[],errors:[]}` |
+| GET | `/api/system/disk` | 源盘与仓库盘剩余空间 |
+| GET | `/api/audit` | 审计日志（分页），过滤 `action, target, from, to` |
+
+设置更新请求体示例：
+
+```json
+{
+  "smtp": {"host": "smtp.exmail.qq.com", "port": 465, "security": "ssl", "username": "backup@example.com", "password": "******", "from_addr": "backup@example.com", "from_name": "备份系统"},
+  "alerts": {"enabled": true, "recipients": ["ops@example.com"], "min_level": "error", "cooldown_minutes": 30}
+}
+```
+
+修改统一备份位置：
+
+```json
+{
+  "backup_root": "E:/backup",
+  "apply_mode": "new_only",
+  "dry_run": true
+}
+```
+
+| 字段 | 取值 | 说明 |
+|---|---|---|
+| `backup_root` | 绝对路径 | 必须是可写目录（不存在则创建），不得位于任一任务的源目录内 |
+| `apply_mode` | `new_only` / `follow` | `new_only`：现有默认模式任务把当前路径写死为自定义；`follow`：现有任务跟随新位置并迁移仓库目录 |
+| `dry_run` | bool | true 只返回影响清单，不写配置、不迁移 |
+
+影响预览响应：
+
+```json
+{
+  "ok": true,
+  "data": {
+    "old_root": "D:/backup",
+    "new_root": "E:/backup",
+    "affected": [{"id": "prod-web", "old": "D:/backup/prod-web", "new": "E:/backup/prod-web", "size_bytes": 88123456789}],
+    "unaffected_custom": ["legacy-db"],
+    "required_free_bytes": 97035002467,
+    "target_free_bytes": 500000000000,
+    "blocking_errors": []
+  }
+}
+```
+
+`dry_run=false` 时返回 `{migrated:[], failed:[]}`；`follow` 迁移前要求 `target_free_bytes ≥ required_free_bytes`，否则返回 422 且不做任何修改。
+
+---
+
+## 7. 页面与片段路由（非 API）
+
+| 方法 | 路径 | 返回 |
+|---|---|---|
+| GET | `/login` | 登录页完整 HTML |
+| GET | `/` | 总览页完整 HTML |
+| GET | `/tasks`、`/tasks/new`、`/tasks/<id>`、`/tasks/<id>/edit` | 对应页面完整 HTML（可直接刷新） |
+| GET | `/snapshots`、`/restore`、`/verify`、`/logs`、`/settings` | 对应页面完整 HTML |
+| GET | `/partials/<view>` | 仅主容器 HTML 片段，供无刷新切换 |
+
+无刷新切换流程：`pushState` → `fetch('/partials/tasks')` → 替换 `#view` → 执行视图脚本 → 数据由 `/api/*` 拉取。刷新任意子路由均由服务端渲染同名完整页面，不出现 404。
+
+---
+
+## 8. 时间与编码
+
+- 所有时间字段为带时区的 ISO 8601（`+08:00`）。
+- 字节数为整数（byte），前端负责格式化。
+- 路径统一使用正斜杠 `/` 传输，服务端在 Windows 上接受并归一化，落盘时由 restic 自行处理。

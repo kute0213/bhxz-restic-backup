@@ -1,0 +1,121 @@
+# 架构说明
+
+> 对应版本：v0.1 设计稿
+> 相关文档：[执行计划](PLAN.md) · [配置规范](CONFIG.md) · [接口契约](API.md) · [安全约束](SECURITY.md)
+
+---
+
+## 1. 分层
+
+```
+┌──────────────────────────────────────────────────────────┐
+│  浏览器：Jinja2 首屏 + History API 无刷新 + fetch JSON    │
+└───────────────┬──────────────────────────────────────────┘
+                │ HTTP
+┌───────────────▼──────────────────────────────────────────┐
+│  app/web      页面路由（views/partials）+ 模板 + 静态资源 │
+│  app/api      仅路由、入参校验、响应封装、鉴权装饰器      │
+└───────────────┬──────────────────────────────────────────┘
+                │ 函数调用（无跨层 SQL、无跨层拼命令）
+┌───────────────▼──────────────────────────────────────────┐
+│  app/services 业务编排：备份/保留/校验/恢复/告警/调度      │
+└──────┬──────────────────────────────┬────────────────────┘
+       │                              │
+┌──────▼───────────────┐   ┌──────────▼───────────────────┐
+│ app/core  restic 引擎 │   │ app/storage  持久化           │
+│ command/runner/parser │   │ config_store / sqlite /       │
+│ repository/backup/... │   │ log_store(DuckDB)             │
+└──────┬───────────────┘   └───────────────────────────────┘
+       │ subprocess（stdout 流式 NDJSON）
+┌──────▼───────────────────────────────────────────────────┐
+│  restic.exe（Windows，VSS 快照，仓库落本地磁盘）          │
+└──────────────────────────────────────────────────────────┘
+```
+
+依赖方向严格单向：`api → services → core/storage`，`web → api`。`core` 不感知 HTTP、不读配置库；`storage` 不拼命令行。
+
+## 2. 各层职责边界
+
+| 层 | 允许做 | 禁止做 |
+|---|---|---|
+| `app/web` | 渲染模板、返回 HTML 片段、加载静态资源 | 直接调用 restic、直接读写数据库 |
+| `app/api` | 解析参数、调用 service、序列化响应 | 写业务判断、拼 restic 命令、直接执行 SQL |
+| `app/services` | 编排多步骤流程、状态机、告警判定 | 直接 `subprocess`、直接打开 SQLite 连接 |
+| `app/core` | 构造 argv、执行进程、解析输出、错误映射 | 读写业务数据库、依赖 Flask |
+| `app/storage` | YAML/SQLite/DuckDB 读写、事务、锁 | 业务规则判断（如"是否该告警"） |
+| `app/security` | 鉴权、加密、路径校验 | 组装业务响应 |
+
+## 3. 进程与线程模型
+
+- 单进程：`python cli.py serve` 启动 Flask，并在**同一主进程**内启动 APScheduler（`BackgroundScheduler`）。
+- 线程池 `ThreadPoolExecutor(max_workers=app.max_concurrent_tasks)` 执行 restic 调用，默认 2。
+- 每个任务持有 `TaskLock`（内存 `threading.Lock` + `data/temp/locks/<task_id>.lock` 文件锁），防止重复调度与手动触发叠加。
+- DuckDB 写入使用单独写线程 + 有界队列（默认 10000 条），满时丢弃 DEBUG 并计数告警。
+- 调度器与 Web 共享 service 实例，状态通过 SQLite 持久化，重启后依据 `runs` 表恢复展示，依据 cron 重建任务。
+
+> 调度完全在主进程内：不存在独立的调度进程或 Windows 计划任务。守护手段（NSSM）只负责让主进程存活与崩溃重启，见 `docs/OPERATIONS.md`。
+
+## 4. 请求处理链路（以"立即备份"为例）
+
+1. `POST /api/tasks/<id>/backup` → 鉴权 → 参数校验。
+2. `backup_service.start(task_id, trigger="manual")`：拿锁 → 建 `runs` 记录（`queued`）→ 提交线程池 → 立刻返回 `run_id`。
+3. 前端进入任务详情页，`GET /api/runs/<run_id>` 每 2 秒轮询，渲染进度条。
+4. 线程内：探测仓库 → 必要时 init → `restic backup` 流式解析 → 更新 `runs` 进度字段（每 1 秒节流写库）→ 结束更新最终状态。
+5. 成功后 `retention_service` 异步执行 forget，独立 `runs` 记录。
+6. `alert_service.evaluate(run)`：失败/磁盘满 → 入 `alert_outbox` → 邮件线程发送 → 记录结果。
+
+## 5. 状态机
+
+`runs.status`：
+
+```
+queued → running → success
+                 ├→ partial      （有错误但快照已生成）
+                 ├→ failed
+                 └→ canceled     （面板取消 / 超时）
+```
+
+`tasks_index.enabled`：`true / false`，禁用任务仍保留配置与历史，调度器跳过。
+
+## 6. 错误码映射（`core/errors.py`）
+
+| 场景 | 退出码/特征 | error_code | 处理 |
+|---|---|---|---|
+| 密码文件错误 | 1 + `wrong password` | `REPO_AUTH` | 不重试，立即告警 |
+| 仓库不存在 | 1 + `unable to open config file` | `REPO_MISSING` | 自动 init 后重试一次 |
+| 磁盘满 | 1 + `No space left` / WinError 112 | `DISK_FULL` | 立即中止 + 高优先告警 |
+| VSS 不可用 | 1 + `failed to create snapshot` | `VSS_FAIL` | 提示检查卷影复制服务/权限 |
+| 源路径消失 | 1 + `no such file or directory` | `SOURCE_MISSING` | 告警，标记任务为需关注 |
+| 被锁定 | 1 + `repository is already locked` | `REPO_LOCKED` | 提示手动 unlock，不自动解锁 |
+| 超时 | 本地计时 | `TIMEOUT` | 终止进程树 + 告警 |
+| 其他 | 非 0 | `RESTIC_FAIL` | 原文写入日志与告警正文 |
+
+## 7. 可用性设计
+
+- 启动自检失败（找不到 restic、目录不可写、非管理员）→ 面板顶部持续红条，备份按钮禁用。
+- 配置热重载：`POST /api/system/reload`，或 config_store 检测到 `data/config/tasks` mtime 变化后 3 秒内自动重载。
+- 所有写文件（配置、导出）走「临时文件 → `os.replace`」，避免半截文件。
+- 备份是唯一会显著占用磁盘的动作，`backup_root` 与 `logs` 应分盘，均在 `app.yaml` 中配置路径。
+
+## 7.1 仓库路径解析
+
+统一备份位置只有一个来源：`app.yaml` 的 `paths.backup_root`。
+
+```
+task.repository (null)        →  <backup_root>/<task.id>
+task.repository (绝对路径)    →  原样使用（自定义）
+task.password_file (null)     →  <passwords_root>/<task.id>.key
+```
+
+- 解析发生在 `task_service` 载入配置时，结果（`repository_effective` / `password_file_effective`）写入内存任务对象与 `tasks_index` 缓存。
+- `core/command.py` 只接受解析后的绝对路径，不做任何默认值补全，保证「每次命令参数完整明确」。
+- 修改 `backup_root` 会重算所有默认模式任务的解析结果，因此必须走影响预览 + 显式 `apply_mode`，并复查 `path_guard`（不与源重叠、不与他任务重复、不为盘符根）。
+
+## 8. 数据一致性
+
+| 数据 | 真实源 | 一致性策略 |
+|---|---|---|
+| 任务配置 | `data/config/tasks/*.yaml` | 文件为准；`tasks_index` 仅缓存，重建可恢复 |
+| 快照列表 | restic 仓库 | `snapshots_cache` 可丢弃，面板可主动刷新 |
+| 运行记录 | SQLite `runs` | 进程崩溃后启动时把 `running` 标记为 `interrupted` |
+| 日志 | DuckDB | 允许丢失极少量 DEBUG；INFO 以上同步写 |
