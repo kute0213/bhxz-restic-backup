@@ -222,6 +222,63 @@
   margin-bottom: 0;
 }
 
+/* 执行计划 / 保留策略编辑行 */
+.plan-list,
+.rule-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+}
+
+.plan-row,
+.rule-row {
+  padding: var(--gap);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.plan-grid {
+  display: grid;
+  grid-template-columns: minmax(140px, 1.2fr) repeat(3, minmax(110px, 1fr)) auto auto;
+  gap: var(--gap-sm);
+  align-items: end;
+}
+
+.plan-row .field,
+.rule-row .field {
+  margin-bottom: 0;
+}
+
+.rule-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
+  align-items: end;
+}
+
+.rule-head .field {
+  flex: 1 1 220px;
+}
+
+.rule-keep {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  gap: var(--gap-sm);
+  margin-top: var(--gap-sm);
+}
+
+.rule-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap-lg);
+  margin: var(--gap-sm) 0;
+}
+
+.row-active td {
+  background: var(--primary-soft);
+}
+
 /* 日志控制台：白色内容区 + 深灰等宽文字 */
 .head-meta {
   display: flex;

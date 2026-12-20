@@ -29,15 +29,31 @@ class VerifyService:
     # ------------------------------------------------------------ 触发
 
     def start_check(self, task_id: str, read_data_subset: str | None = None, trigger: str = "manual") -> int:
-        self.services.task_service.get(task_id)
+        task = self.services.task_service.get(task_id)
+        if read_data_subset is None:
+            for plan in task.get("schedules") or []:
+                if plan["action"] == "check" and plan.get("read_data_subset"):
+                    read_data_subset = plan["read_data_subset"]
+                    break
         run_id = dao.create_run(task_id, "check", trigger)
         self.services.executor.submit(self._run_check, task_id, run_id, read_data_subset)
         return run_id
 
-    def start_restore_test(self, task_id: str, trigger: str = "manual") -> int:
-        self.services.task_service.get(task_id)
+    def start_restore_test(
+        self, task_id: str, verify_paths: list[str] | None = None, trigger: str = "manual"
+    ) -> int:
+        task = self.services.task_service.get(task_id)
+        if verify_paths is None:
+            merged: list[str] = []
+            for plan in task.get("schedules") or []:
+                if plan["action"] != "restore_test":
+                    continue
+                for item in plan.get("verify_paths") or []:
+                    if item not in merged:
+                        merged.append(item)
+            verify_paths = merged
         run_id = dao.create_run(task_id, "restore_test", trigger)
-        self.services.executor.submit(self._run_restore_test, task_id, run_id)
+        self.services.executor.submit(self._run_restore_test, task_id, run_id, list(verify_paths))
         return run_id
 
     # ------------------------------------------------------------ check
@@ -88,7 +104,7 @@ class VerifyService:
 
     # ------------------------------------------------------------ 恢复演练
 
-    def _run_restore_test(self, task_id: str, run_id: int) -> None:
+    def _run_restore_test(self, task_id: str, run_id: int, expected: list[str]) -> None:
         log = self.services.log_store
         started = time.time()
         task = None
@@ -104,8 +120,8 @@ class VerifyService:
                 if result.exit_code != 0:
                     raise errors.classify(result.exit_code, result.stderr, result.stdout)
 
-                expected = task["verify"].get("verify_paths") or []
-                verified, missing = self._verify_paths(target, expected)
+                expected_paths = expected or []
+                verified, missing = self._verify_paths(target, expected_paths)
                 file_count = _count_files(target)
                 if missing:
                     raise ResticError(
@@ -185,6 +201,8 @@ class VerifyService:
         for task in self.services.task_service.list_tasks():
             check_run = dao.last_run(task["id"], kind="check")
             restore_run = dao.last_run(task["id"], kind="restore_test")
+            check_plans = [p for p in task.get("schedules") or [] if p["action"] == "check"]
+            restore_plans = [p for p in task.get("schedules") or [] if p["action"] == "restore_test"]
             result.append(
                 {
                     "task_id": task["id"],
@@ -193,9 +211,13 @@ class VerifyService:
                     "repository": task["repository_effective"],
                     "check": _brief(check_run),
                     "restore_test": _brief(restore_run),
-                    "check_cron": task["verify"].get("check_cron"),
-                    "restore_test_cron": task["verify"].get("restore_test_cron"),
-                    "restore_test_enabled": task["verify"].get("restore_test_cron_enabled"),
+                    "check_plans": _plan_brief(check_plans),
+                    "restore_plans": _plan_brief(restore_plans),
+                    "check_cron": "；".join(p["cron"] for p in check_plans if p.get("enabled", True)),
+                    "restore_test_cron": "；".join(
+                        p["cron"] for p in restore_plans if p.get("enabled", True)
+                    ),
+                    "restore_test_enabled": any(p.get("enabled", True) for p in restore_plans),
                 }
             )
         return result
@@ -231,13 +253,20 @@ class VerifyService:
                 try:
                     task = self.services.task_service.get(task_id)
                 except Exception:  # noqa: BLE001
-                    task = {
-                        "id": task_id,
-                        "name": task_id,
-                        "repository_effective": "-",
-                        "notify": {"enabled": True, "min_level": "error", "extra_recipients": []},
-                    }
+                    task = {"id": task_id, "name": task_id, "repository_effective": "-"}
             self.services.alert_service.evaluate_run(run, task)
+
+
+def _plan_brief(plans: list[dict]) -> list[dict]:
+    return [
+        {
+            "id": plan["id"],
+            "name": plan.get("name"),
+            "cron": plan["cron"],
+            "enabled": plan.get("enabled", True),
+        }
+        for plan in plans
+    ]
 
 
 def _brief(run: dict | None) -> dict | None:

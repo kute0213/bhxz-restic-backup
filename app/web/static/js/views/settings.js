@@ -31,6 +31,7 @@ export function initSettings(root) {
       $("#alert-enabled", root).checked = alertsCfg.enabled !== false;
       setValue("#alert-recipients", (alertsCfg.recipients || []).join("\n"));
       setValue("#alert-level", alertsCfg.min_level || "error");
+      $("#alert-on-success", root).checked = !!alertsCfg.on_success;
       setValue("#alert-cooldown", alertsCfg.cooldown_minutes ?? 30);
 
       const storage = data.storage || {};
@@ -162,6 +163,7 @@ export function initSettings(root) {
           enabled: $("#alert-enabled", root).checked,
           recipients: splitEmails($("#alert-recipients", root).value),
           min_level: $("#alert-level", root).value,
+          on_success: $("#alert-on-success", root).checked,
           cooldown_minutes: Number($("#alert-cooldown", root).value || 30),
         },
       });

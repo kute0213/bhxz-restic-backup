@@ -20,8 +20,8 @@
         <div class="field-row">
           <label class="field">
             <span>任务 ID</span>
-            <input class="input mono" id="f-id" name="id" placeholder="prod-web" required>
-            <small class="dim">小写字母、数字与短横线，创建后不可修改</small>
+            <input class="input mono" id="f-id" name="id" placeholder="留空自动生成雪花 ID">
+            <small class="dim">雪花算法全局唯一；创建后不可修改</small>
           </label>
           <label class="field">
             <span>任务名称</span>
@@ -77,12 +77,11 @@
       <header class="card-head"><h2>备份参数</h2></header>
       <div class="card-body form-body">
         <label class="field">
-          <span>备份模式（本任务独立配置）</span>
+          <span>默认备份模式（供「立即备份」与未单独指定的计划使用）</span>
           <select class="input" id="f-backup-mode">
             <option value="incremental">增量备份（默认，只上传变化数据）</option>
             <option value="full">每次全量（快照带 tag=full，受保留策略保底）</option>
           </select>
-          <small class="dim">选择全量后，计划触发与「立即备份」都会打全量基线快照</small>
         </label>
         <div class="field-row">
           <label class="field">
@@ -127,190 +126,25 @@
       </div>
     </section>
 
-    <section class="card">
-      <header class="card-head"><h2>计划</h2></header>
+    <section class="card" style="grid-column:1/-1">
+      <header class="card-head">
+        <h2>任务执行计划</h2>
+        <button class="btn btn-sm btn-primary" type="button" data-action="add-schedule">添加计划</button>
+      </header>
       <div class="card-body form-body">
-        <div class="sched" data-sched="schedule">
-          <select class="input" data-role="mode">
-            <option value="daily">每天</option>
-            <option value="daily_times">每天多个时间</option>
-            <option value="hourly">每 N 小时</option>
-            <option value="minutely">每 N 分钟</option>
-            <option value="weekly">每周</option>
-            <option value="monthly">每月</option>
-            <option value="custom">自定义 cron</option>
-          </select>
-          <select class="input" data-role="weekday">
-            <option value="0">周日</option>
-            <option value="1">周一</option>
-            <option value="2">周二</option>
-            <option value="3">周三</option>
-            <option value="4">周四</option>
-            <option value="5">周五</option>
-            <option value="6">周六</option>
-          </select>
-          <input class="input" type="number" min="1" max="28" value="1" data-role="day" title="每月第几天">
-          <input class="input" type="time" value="03:00" data-role="time">
-          <input class="input mono" data-role="times" placeholder="03:00,15:00" title="每天多个时间，逗号分隔（分钟需一致）">
-          <input class="input" type="number" min="1" max="23" value="6" data-role="interval" title="每 N 小时 / 每 N 分钟">
-          <input class="input mono" data-role="cron" placeholder="0 3 * * *" title="cron：分 时 日 月 周">
-        </div>
-        <p class="dim" data-role="desc" id="sched-desc">每天 03:00</p>
-
-        <div class="divider"></div>
-          <label class="check">
-            <input type="checkbox" id="f-full-enabled">
-            <span>每周打一个全量基线快照（tag=full，保留策略强制保底）</span>
-          </label>
-        <div class="sched" data-sched="full" data-default="0 4 * * 0">
-          <select class="input" data-role="mode">
-            <option value="daily">每天</option>
-            <option value="daily_times">每天多个时间</option>
-            <option value="hourly">每 N 小时</option>
-            <option value="minutely">每 N 分钟</option>
-            <option value="weekly" selected>每周</option>
-            <option value="monthly">每月</option>
-            <option value="custom">自定义 cron</option>
-          </select>
-          <select class="input" data-role="weekday">
-            <option value="0">周日</option>
-            <option value="1">周一</option>
-            <option value="2">周二</option>
-            <option value="3">周三</option>
-            <option value="4">周四</option>
-            <option value="5">周五</option>
-            <option value="6">周六</option>
-          </select>
-          <input class="input" type="number" min="1" max="28" value="1" data-role="day" title="每月第几天">
-          <input class="input" type="time" value="04:00" data-role="time">
-          <input class="input mono" data-role="times" placeholder="04:00,16:00" title="每天多个时间，逗号分隔（分钟需一致）">
-          <input class="input" type="number" min="1" max="23" value="6" data-role="interval" title="每 N 小时 / 每 N 分钟">
-          <input class="input mono" data-role="cron" placeholder="0 4 * * 0">
-        </div>
+        <p class="dim">每个计划独立配置动作、cron 与参数，可自由添加多个；留空表示只能手动执行。</p>
+        <div id="schedule-list" class="plan-list"></div>
       </div>
     </section>
 
-    <section class="card">
-      <header class="card-head"><h2>保留策略</h2></header>
+    <section class="card" style="grid-column:1/-1">
+      <header class="card-head">
+        <h2>保留策略</h2>
+        <button class="btn btn-sm btn-primary" type="button" data-action="add-rule">添加策略</button>
+      </header>
       <div class="card-body form-body">
-        <div class="field-row">
-          <label class="field"><span>保留最近 N 个</span><input class="input" type="number" id="f-keep-last" value="0" min="0" max="3650"></label>
-          <label class="field"><span>保留每小时</span><input class="input" type="number" id="f-keep-hourly" value="0" min="0" max="8760"></label>
-          <label class="field"><span>保留每日快照</span><input class="input" type="number" id="f-keep-daily" value="7" min="0" max="3650"></label>
-          <label class="field"><span>保留每周快照</span><input class="input" type="number" id="f-keep-weekly" value="4" min="0" max="3650"></label>
-          <label class="field"><span>保留每月快照</span><input class="input" type="number" id="f-keep-monthly" value="6" min="0" max="3650"></label>
-          <label class="field"><span>保留每年</span><input class="input" type="number" id="f-keep-yearly" value="0" min="0" max="100"></label>
-          <label class="field">
-            <span>保留最近时间窗口</span>
-            <input class="input mono" id="f-keep-within" placeholder="30d">
-            <small class="dim">--keep-within，如 30d / 12h / 2y，留空不启用</small>
-          </label>
-        </div>
-        <label class="check">
-          <input type="checkbox" id="f-keep-tag-full" checked>
-          <span>保留 full 标签的全量基线（--keep-tag full）</span>
-        </label>
-        <label class="check">
-          <input type="checkbox" id="f-auto-prune" checked>
-          <span>forget 后自动执行 prune（清理未引用数据）</span>
-        </label>
-      </div>
-    </section>
-
-    <section class="card">
-      <header class="card-head"><h2>校验</h2></header>
-      <div class="card-body form-body">
-        <label class="check">
-          <input type="checkbox" id="f-check-enabled" checked>
-          <span>按计划执行结构校验（restic check）</span>
-        </label>
-        <div class="sched" data-sched="verify" data-default="0 5 * * 6">
-          <select class="input" data-role="mode">
-            <option value="daily">每天</option>
-            <option value="daily_times">每天多个时间</option>
-            <option value="hourly">每 N 小时</option>
-            <option value="minutely">每 N 分钟</option>
-            <option value="weekly" selected>每周</option>
-            <option value="monthly">每月</option>
-            <option value="custom">自定义 cron</option>
-          </select>
-          <select class="input" data-role="weekday">
-            <option value="0">周日</option>
-            <option value="1">周一</option>
-            <option value="2">周二</option>
-            <option value="3">周三</option>
-            <option value="4">周四</option>
-            <option value="5">周五</option>
-            <option value="6">周六</option>
-          </select>
-          <input class="input" type="number" min="1" max="28" value="1" data-role="day" title="每月第几天">
-          <input class="input" type="time" value="05:00" data-role="time">
-          <input class="input mono" data-role="times" placeholder="05:00,17:00" title="每天多个时间，逗号分隔（分钟需一致）">
-          <input class="input" type="number" min="1" max="23" value="6" data-role="interval" title="每 N 小时 / 每 N 分钟">
-          <input class="input mono" data-role="cron" placeholder="0 5 * * 6">
-        </div>
-        <p class="dim">restic check 计划（结构校验，抽样比例见下）</p>
-        <div class="divider"></div>
-        <label class="check">
-          <input type="checkbox" id="f-restore-test-enabled">
-          <span>定期恢复演练（恢复到临时目录 → 校验关键文件 → 清理）</span>
-        </label>
-        <div class="sched" data-sched="restoretest" data-default="0 6 1 * *">
-          <select class="input" data-role="mode">
-            <option value="daily">每天</option>
-            <option value="daily_times">每天多个时间</option>
-            <option value="hourly">每 N 小时</option>
-            <option value="minutely">每 N 分钟</option>
-            <option value="weekly">每周</option>
-            <option value="monthly" selected>每月</option>
-            <option value="custom">自定义 cron</option>
-          </select>
-          <select class="input" data-role="weekday">
-            <option value="0">周日</option>
-            <option value="1">周一</option>
-            <option value="2">周二</option>
-            <option value="3">周三</option>
-            <option value="4">周四</option>
-            <option value="5">周五</option>
-            <option value="6">周六</option>
-          </select>
-          <input class="input" type="number" min="1" max="28" value="1" data-role="day" title="每月第几天">
-          <input class="input" type="time" value="06:00" data-role="time">
-          <input class="input mono" data-role="times" placeholder="06:00,18:00" title="每天多个时间，逗号分隔（分钟需一致）">
-          <input class="input" type="number" min="1" max="23" value="6" data-role="interval" title="每 N 小时 / 每 N 分钟">
-          <input class="input mono" data-role="cron" placeholder="0 6 1 * *">
-        </div>
-        <div class="field-row">
-          <label class="field"><span>抽样读校验</span><input class="input mono" id="f-subset" placeholder="5%" value=""></label>
-          <label class="field"><span>关键文件（每行一个，演练时校验存在）</span><textarea class="input mono" id="f-verify-paths" rows="2" placeholder="D:/inetpub/wwwroot/web.config"></textarea></label>
-        </div>
-      </div>
-    </section>
-
-    <section class="card">
-      <header class="card-head"><h2>告警</h2></header>
-      <div class="card-body form-body">
-        <label class="check">
-          <input type="checkbox" id="f-notify-enabled" checked>
-          <span>任务失败时发送邮件（SMTP 在设置页配置）</span>
-        </label>
-        <label class="check">
-          <input type="checkbox" id="f-notify-success">
-          <span>备份成功也发送一封汇总邮件</span>
-        </label>
-        <div class="field-row">
-          <label class="field">
-            <span>最低级别</span>
-            <select class="input" id="f-notify-level">
-              <option value="error">仅错误</option>
-              <option value="warn">警告及以上</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>额外收件人（逗号分隔）</span>
-            <input class="input" id="f-notify-extra" placeholder="ops@example.com">
-          </label>
-        </div>
+        <p class="dim">每条策略自成一套保留规则，可绑定多个定时任务（每行一个 cron），也可选择仅在备份成功后执行。</p>
+        <div id="rule-list" class="rule-list"></div>
       </div>
     </section>
   </form>

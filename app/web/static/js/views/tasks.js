@@ -18,7 +18,9 @@ function render(root, tasks) {
   }
   const rows = tasks
     .map((task) => {
-      const next = task.next_runs?.backup || task.next_runs?.full || "";
+      const plans = task.schedules || [];
+      const planTimes = Object.values(task.next_runs || {}).filter(Boolean).sort();
+      const next = planTimes[0] || "";
       const last = task.last_run;
       return `<tr>
         <td>
@@ -29,9 +31,10 @@ function render(root, tasks) {
         <td class="mono">${escapeHtml(task.repository_effective)}
           <div class="dim">${task.repository_mode === "default" ? "统一位置" : "自定义"}${task.repo_exists ? "" : " · 待初始化"}</div>
         </td>
-        <td class="mono">${escapeHtml(task.schedule.cron)}<div class="dim">${
-          (task.backup?.mode === "full" ? "每次全量 · " : "") + (next ? fmtTime(next) : "未排期")
-        }</div></td>
+        <td class="mono">${plans.length ? `${plans.length} 个计划` : "无计划"}
+          <div class="dim">${plans.length ? escapeHtml(plans[0].cron) + (plans.length > 1 ? " 等" : "") : "仅手动"}</div>
+          <div class="dim">${next ? fmtTime(next) : "未排期"}</div>
+        </td>
         <td>${last ? statusChip(last.status) + `<div class="dim mono">${fmtTime(last.started_at)}</div>` : '<span class="dim">尚未运行</span>'}</td>
         <td>
           <div class="actions">

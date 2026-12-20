@@ -1,0 +1,46 @@
+<section class="page" data-page="run-detail">
+  <div class="page-head">
+    <div>
+      <h1 id="run-title">执行详情</h1>
+      <p class="dim mono" id="run-subtitle"></p>
+    </div>
+    <div class="head-actions">
+      <a class="btn" id="run-task-link" href="#" data-link>返回任务</a>
+      <a class="btn" id="run-logs-link" href="#">查看该运行日志</a>
+      <button class="btn" data-action="refresh">刷新</button>
+    </div>
+  </div>
+
+  <div class="alert-stack" id="run-alerts"></div>
+
+  <section class="card" id="run-progress-card" hidden>
+    <header class="card-head">
+      <h2>运行进度</h2>
+      <span class="dim" id="run-progress-label"></span>
+    </header>
+    <div class="card-body">
+      <div class="progress"><div class="progress-bar" id="run-progress-bar" style="width:0%"></div></div>
+      <p class="dim mono" id="run-progress-text"></p>
+    </div>
+  </section>
+
+  <section class="card">
+    <header class="card-head"><h2>运行信息</h2></header>
+    <div class="card-body" id="run-info"><p class="dim">加载中…</p></div>
+  </section>
+
+  <section class="card">
+    <header class="card-head">
+      <h2>关联快照</h2>
+      <span class="dim" id="run-snapshot-count"></span>
+    </header>
+    <div class="card-body table-wrap" id="run-snapshots"><p class="dim">加载中…</p></div>
+  </section>
+
+  <section class="card">
+    <header class="card-head"><h2>运行明细</h2></header>
+    <div class="card-body">
+      <pre class="code-block" id="run-detail-json">加载中…</pre>
+    </div>
+  </section>
+</section>

@@ -33,11 +33,8 @@ def task_dict(task: dict, services, with_next: bool = True) -> dict:
         "host": task.get("host"),
         "host_effective": services.restic_context(task).host,
         "backup": task.get("backup") or {},
-        "schedule": task["schedule"],
-        "full_backup": task["full_backup"],
-        "retention": task["retention"],
-        "verify": task["verify"],
-        "notify": task["notify"],
+        "schedules": task.get("schedules") or [],
+        "retention": task.get("retention") or {"rules": []},
     }
     if with_next:
         data["next_runs"] = services.scheduler_service.next_runs(task["id"])

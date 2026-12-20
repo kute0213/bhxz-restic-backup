@@ -1,4 +1,7 @@
-"""保留策略：forget（+ 可选 prune），与备份完全解耦。"""
+"""保留策略：按任务的多条策略执行 forget（+ 可选 prune），与备份完全解耦。
+
+每条策略可绑定多个定时任务（cron 列表），也可选择在每次备份成功后自动执行。
+"""
 
 from __future__ import annotations
 
@@ -16,30 +19,79 @@ from app.utils.timeutil import now_iso
 if TYPE_CHECKING:  # pragma: no cover
     from app.services import Services
 
+POLICY_KEYS = (
+    "keep_last",
+    "keep_hourly",
+    "keep_daily",
+    "keep_weekly",
+    "keep_monthly",
+    "keep_yearly",
+    "keep_within",
+    "keep_tag_full",
+)
+
 
 class RetentionService:
     def __init__(self, services: "Services") -> None:
         self.services = services
 
-    def start(self, task_id: str, trigger: str = "post-backup", prune: bool | None = None) -> int:
+    # ------------------------------------------------------------ 触发
+
+    def start(
+        self,
+        task_id: str,
+        trigger: str = "post-backup",
+        prune: bool | None = None,
+        rule_id: str | None = None,
+    ) -> int:
         task = self.services.task_service.get(task_id)
+        rule = _find_rule(task, rule_id)
+        if rule is None:
+            raise ValueError("未配置可用的保留策略")
         if prune is None:
-            prune = bool(task["retention"].get("auto_prune", True))
+            prune = bool(rule.get("auto_prune", True))
         run_id = dao.create_run(task_id, "forget", trigger)
-        self.services.executor.submit(self._execute, task_id, run_id, prune)
+        self.services.executor.submit(self._execute, task_id, run_id, prune, rule["id"])
         return run_id
 
-    def _execute(self, task_id: str, run_id: int, prune: bool) -> None:
+    def run_after_backup(self, task_id: str) -> list[int]:
+        """备份成功后执行所有勾选「备份后自动执行」的策略。"""
+        try:
+            task = self.services.task_service.get(task_id)
+        except Exception:  # noqa: BLE001 - 任务被删除时无需清理
+            return []
+        runs: list[int] = []
+        for rule in (task.get("retention") or {}).get("rules") or []:
+            if not rule.get("enabled", True) or not rule.get("run_after_backup"):
+                continue
+            try:
+                runs.append(self.start(task_id, trigger="post-backup", rule_id=rule["id"]))
+            except Exception as exc:  # noqa: BLE001 - 清理失败不能影响备份结果
+                self.services.log_store.warn(
+                    "retention",
+                    "retention.trigger_failed",
+                    f"触发保留策略失败（{rule.get('name') or rule['id']}）：{exc}",
+                    task_id=task_id,
+                )
+        return runs
+
+    # ------------------------------------------------------------ 执行
+
+    def _execute(self, task_id: str, run_id: int, prune: bool, rule_id: str) -> None:
         log = self.services.log_store
         started = time.time()
         task = None
+        rule = None
         try:
             task = self.services.task_service.get(task_id)
+            rule = _find_rule(task, rule_id)
+            if rule is None:
+                raise ResticError("RULE_MISSING", f"保留策略不存在：{rule_id}")
             ctx = self.services.restic_context(task)
-            retention = task["retention"]
             with TaskLock(task_id, wait=300):
                 dao.update_run(run_id, status="running", started_at=now_iso())
-                result, removed = core_forget.run_forget(ctx, retention)
+                policy = {key: rule.get(key) for key in POLICY_KEYS}
+                result, removed = core_forget.run_forget(ctx, policy)
                 if result.exit_code != 0:
                     raise errors.classify(result.exit_code, result.stderr, result.stdout)
                 removed_ids = [item.get("short_id") or item.get("id") for item in removed]
@@ -50,16 +102,22 @@ class RetentionService:
                     exit_code=result.exit_code,
                     duration_ms=result.duration_ms,
                     detail=json.dumps(
-                        {"removed": removed_ids, "repository": ctx.repository}, ensure_ascii=False
+                        {
+                            "rule_id": rule_id,
+                            "rule_name": rule.get("name"),
+                            "removed": removed_ids,
+                            "repository": ctx.repository,
+                        },
+                        ensure_ascii=False,
                     ),
                 )
                 log.info(
                     "retention",
                     "retention.forget_done",
-                    f"保留策略执行完成：{task_id} 删除 {len(removed_ids)} 个快照",
+                    f"保留策略执行完成：{task_id} · {rule.get('name') or rule_id} 删除 {len(removed_ids)} 个快照",
                     task_id=task_id,
                     run_id=run_id,
-                    extra={"removed": removed_ids},
+                    extra={"removed": removed_ids, "rule_id": rule_id},
                 )
             if prune:
                 self._prune(task_id)
@@ -133,10 +191,18 @@ class RetentionService:
                 try:
                     task = self.services.task_service.get(task_id)
                 except Exception:  # noqa: BLE001
-                    task = {
-                        "id": task_id,
-                        "name": task_id,
-                        "repository_effective": "-",
-                        "notify": {"enabled": True, "min_level": "error", "extra_recipients": []},
-                    }
+                    task = {"id": task_id, "name": task_id, "repository_effective": "-"}
             self.services.alert_service.evaluate_run(run, task)
+
+
+def _find_rule(task: dict, rule_id: str | None) -> dict | None:
+    rules = (task.get("retention") or {}).get("rules") or []
+    if rule_id:
+        for rule in rules:
+            if rule["id"] == rule_id:
+                return rule
+        return None
+    for rule in rules:
+        if rule.get("enabled", True):
+            return rule
+    return None

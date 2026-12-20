@@ -175,16 +175,8 @@ class BackupService:
                     run_id=run_id,
                 )
 
-                try:
-                    self.services.retention_service.start(task_id, trigger="post-backup")
-                except Exception as exc:  # noqa: BLE001 - 清理失败绝不影响备份结果
-                    log.warn(
-                        "retention",
-                        "retention.trigger_failed",
-                        f"触发保留策略失败：{exc}",
-                        task_id=task_id,
-                        run_id=run_id,
-                    )
+                # 按各保留策略的「备份后自动执行」开关触发清理（内部已捕获异常）
+                self.services.retention_service.run_after_backup(task_id)
 
                 self._alert(run_id, task_id)
 
@@ -311,10 +303,5 @@ class BackupService:
             try:
                 task = self.services.task_service.get(task_id)
             except Exception:  # noqa: BLE001 - 任务被删除时仍要发出告警
-                task = {
-                    "id": task_id,
-                    "name": task_id,
-                    "repository_effective": "-",
-                    "notify": {"enabled": True, "min_level": "error", "extra_recipients": []},
-                }
+                task = {"id": task_id, "name": task_id, "repository_effective": "-"}
         self.services.alert_service.evaluate_run(run, task)

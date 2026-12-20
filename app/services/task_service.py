@@ -1,4 +1,10 @@
-"""任务配置服务：校验、路径解析、原子保存与热重载。"""
+"""任务配置服务：校验、路径解析、原子保存与热重载。
+
+任务模型（v0.5.0）：
+  - `schedules`：任务执行计划列表，每项独立配置动作（备份/全量/校验/演练/清理）、cron、模式与参数，可自由增删；
+  - `retention.rules`：保留策略列表，每条策略自带保留规则，并可绑定多个定时任务（cron 列表）；
+  - 告警不再写在任务里，统一由设置页的全局告警配置控制。
+"""
 
 from __future__ import annotations
 
@@ -10,19 +16,27 @@ from typing import TYPE_CHECKING, Any
 
 from app.security import path_guard
 from app.storage import config_store, dao
-from app.utils import cronutil
+from app.utils import cronutil, snowflake
 
 if TYPE_CHECKING:  # pragma: no cover
     from app.services import Services
 
 ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
+PLAN_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 SUBSET_PATTERN = re.compile(r"^(\d+(\.\d+)?%|\d+/\d+|\d+(\.\d+)?[kKmMgGtT])$")
 SIZE_PATTERN = re.compile(r"^\d+(\.\d+)?[kKmMgGtT](i?[bB])?$")
 DURATION_PATTERN = re.compile(r"^\d+[hdwmy]$")
 COMPRESSION_MODES = ("auto", "max", "off")
 BACKUP_MODES = ("incremental", "full")
-RESERVED_TAGS = {"full"}
+ACTIONS = ("backup", "full_backup", "check", "restore_test", "forget")
+ACTION_NAMES = {
+    "backup": "备份",
+    "full_backup": "全量备份",
+    "check": "仓库校验",
+    "restore_test": "恢复演练",
+    "forget": "保留清理",
+}
 
 
 class TaskError(ValueError):
@@ -72,6 +86,16 @@ def _str_list(value: Any, field: str) -> list[str]:
         if text not in result:
             result.append(text)
     return result
+
+
+def _validate_cron(cron: str, timezone: str, field: str) -> None:
+    try:
+        cronutil.validate(cron, timezone)
+    except ValueError as exc:
+        raise TaskError(str(exc), field) from None
+    interval = cronutil.min_interval_seconds(cron, timezone)
+    if interval is not None and interval < 300:
+        raise TaskError("计划间隔不能小于 5 分钟", field)
 
 
 class TaskService:
@@ -184,19 +208,22 @@ class TaskService:
     def errors(self) -> list[str]:
         return list(self._errors)
 
-    # ------------------------------------------------------------ 校验
+    def next_task_id(self) -> str:
+        return snowflake.next_task_id()
 
+    # ------------------------------------------------------------ 校验
 
     def _normalize(self, raw: dict, task_id: str, others: dict[str, dict]) -> dict:
         app_config = self.services.app_config
         paths_cfg = app_config["paths"]
         backup_root = str(paths_cfg["backup_root"])
         passwords_root = str(paths_cfg["passwords_root"])
+        timezone = str(app_config["app"]["timezone"])
 
-        resolved_id = _as_str(raw.get("id") or task_id, "id", max_len=40)
+        resolved_id = _as_str(raw.get("id") or task_id or self.next_task_id(), "id", max_len=40)
         if not ID_PATTERN.match(resolved_id):
             raise TaskError("id 只能是小写字母、数字与短横线，长度 2~40", "id")
-        if resolved_id != task_id:
+        if task_id and resolved_id != task_id:
             raise TaskError("id 必须与文件名一致，创建后不可修改", "id")
 
         name = _as_str(raw.get("name"), "name", max_len=80)
@@ -228,7 +255,7 @@ class TaskService:
             raise TaskError("密码文件必须是绝对路径", "password_file")
 
         excludes = _str_list(raw.get("exclude_patterns"), "exclude_patterns")
-        tags = [tag for tag in _str_list(raw.get("tags"), "tags") if tag.lower() not in RESERVED_TAGS]
+        tags = [tag for tag in _str_list(raw.get("tags"), "tags") if tag.lower() != "full"]
         for tag in tags:
             if re.search(r"\s", tag):
                 raise TaskError(f"标签不能包含空格：{tag}", "tags")
@@ -269,86 +296,8 @@ class TaskService:
             "skip_if_unchanged": _as_bool(backup_raw.get("skip_if_unchanged"), False),
         }
 
-        schedule = raw.get("schedule") or {}
-        cron = _as_str(schedule.get("cron"), "schedule.cron", max_len=120)
-        try:
-            cronutil.validate(cron, app_config["app"]["timezone"])
-        except ValueError as exc:
-            raise TaskError(str(exc), "schedule.cron") from None
-        interval = cronutil.min_interval_seconds(cron, app_config["app"]["timezone"])
-        if interval is not None and interval < 300:
-            raise TaskError("计划间隔不能小于 5 分钟", "schedule.cron")
-        timezone = str(schedule.get("timezone") or app_config["app"]["timezone"])
-
-        full_raw = raw.get("full_backup") or {}
-        full_enabled = _as_bool(full_raw.get("enabled"), False)
-        full_cron = str(full_raw.get("cron") or "0 4 * * 0")
-        if full_enabled:
-            try:
-                cronutil.validate(full_cron, timezone)
-            except ValueError as exc:
-                raise TaskError(str(exc), "full_backup.cron") from None
-
-        retention_raw = raw.get("retention") or {}
-        keep_within = str(retention_raw.get("keep_within") or "").strip() or None
-        if keep_within and not DURATION_PATTERN.match(keep_within):
-            raise TaskError("retention.keep_within 格式应形如 30d、12h、2y", "retention.keep_within")
-        retention = {
-            "keep_last": _as_int(retention_raw.get("keep_last", 0), "retention.keep_last", 0, 3650),
-            "keep_hourly": _as_int(retention_raw.get("keep_hourly", 0), "retention.keep_hourly", 0, 8760),
-            "keep_daily": _as_int(retention_raw.get("keep_daily", 7), "retention.keep_daily", 0, 3650),
-            "keep_weekly": _as_int(retention_raw.get("keep_weekly", 4), "retention.keep_weekly", 0, 3650),
-            "keep_monthly": _as_int(retention_raw.get("keep_monthly", 6), "retention.keep_monthly", 0, 3650),
-            "keep_yearly": _as_int(retention_raw.get("keep_yearly", 0), "retention.keep_yearly", 0, 100),
-            "keep_within": keep_within,
-            "keep_tag_full": _as_bool(retention_raw.get("keep_tag_full"), True),
-            "auto_prune": _as_bool(retention_raw.get("auto_prune"), True),
-        }
-        keep_counts = (
-            retention["keep_last"],
-            retention["keep_hourly"],
-            retention["keep_daily"],
-            retention["keep_weekly"],
-            retention["keep_monthly"],
-            retention["keep_yearly"],
-        )
-        if not any(keep_counts) and not keep_within:
-            raise TaskError(
-                "保留策略至少需要一条规则（keep_last/hourly/daily/weekly/monthly/yearly 或 keep_within）",
-                "retention.keep_daily",
-            )
-
-        verify_raw = raw.get("verify") or {}
-        verify = {
-            "check_enabled": _as_bool(verify_raw.get("check_enabled"), True),
-            "check_cron": str(verify_raw.get("check_cron") or "0 5 * * 6"),
-            "restore_test_cron": str(verify_raw.get("restore_test_cron") or "0 6 1 * *"),
-            "restore_test_cron_enabled": _as_bool(verify_raw.get("restore_test_cron_enabled"), False),
-            "read_data_subset": str(verify_raw.get("read_data_subset") or "").strip() or None,
-            "verify_paths": _str_list(verify_raw.get("verify_paths"), "verify.verify_paths"),
-        }
-        for key in ("check_cron", "restore_test_cron"):
-            try:
-                cronutil.validate(verify[key], timezone)
-            except ValueError as exc:
-                raise TaskError(str(exc), f"verify.{key}") from None
-        if verify["read_data_subset"] and not SUBSET_PATTERN.match(verify["read_data_subset"]):
-            raise TaskError("抽样比例格式应为 5% 或 1/3 或 256M", "verify.read_data_subset")
-
-        notify_raw = raw.get("notify") or {}
-        min_level = str(notify_raw.get("min_level") or "error").lower()
-        if min_level not in ("error", "warn"):
-            raise TaskError("notify.min_level 只能是 error 或 warn", "notify.min_level")
-        extra_recipients = _str_list(notify_raw.get("extra_recipients"), "notify.extra_recipients")
-        for recipient in extra_recipients:
-            if not EMAIL_PATTERN.match(recipient):
-                raise TaskError(f"收件人格式不正确：{recipient}", "notify.extra_recipients")
-        notify = {
-            "enabled": _as_bool(notify_raw.get("enabled"), True),
-            "min_level": min_level,
-            "on_success": _as_bool(notify_raw.get("on_success"), False),
-            "extra_recipients": extra_recipients,
-        }
+        schedules = self._normalize_schedules(raw, timezone)
+        retention = self._normalize_retention(raw, timezone)
 
         # ---- 路径解析：留空则落到统一备份位置 / 密码目录 ----
         if repository:
@@ -395,13 +344,126 @@ class TaskService:
             "tags": tags,
             "host": host,
             "backup": backup,
-            "schedule": {"cron": cron, "timezone": timezone},
-            "full_backup": {"enabled": full_enabled, "cron": full_cron},
+            "schedules": schedules,
             "retention": retention,
-            "verify": verify,
-            "notify": notify,
             "config_mtime": mtime,
         }
+
+    # ------------------------------------------------------------ 计划列表
+
+    def _normalize_schedules(self, raw: dict, timezone: str) -> list[dict]:
+        items = raw.get("schedules")
+        if not isinstance(items, list) or not items:
+            items = _legacy_schedules(raw)
+
+        schedules: list[dict] = []
+        used: set[str] = set()
+        for index, item in enumerate(items):
+            if not isinstance(item, dict):
+                raise TaskError(f"schedules[{index}] 必须是对象", f"schedules[{index}]")
+            field = f"schedules[{index}]"
+            action = str(item.get("action") or "backup").strip().lower()
+            if action not in ACTIONS:
+                raise TaskError(f"动作只能是 {' / '.join(ACTIONS)}", f"{field}.action")
+            cron = _as_str(item.get("cron"), f"{field}.cron", max_len=120)
+            tz = str(item.get("timezone") or timezone).strip() or timezone
+            _validate_cron(cron, tz, f"{field}.cron")
+
+            plan_id = str(item.get("id") or "").strip()
+            if not PLAN_ID_PATTERN.match(plan_id) or plan_id in used:
+                plan_id = self.next_task_id()[-10:]
+            used.add(plan_id)
+
+            mode = str(item.get("mode") or ("full" if action == "full_backup" else "incremental")).strip().lower()
+            if mode not in BACKUP_MODES:
+                raise TaskError("计划模式只能是 incremental 或 full", f"{field}.mode")
+
+            subset = str(item.get("read_data_subset") or "").strip() or None
+            if subset and not SUBSET_PATTERN.match(subset):
+                raise TaskError("抽样比例格式应为 5% 或 1/3 或 256M", f"{field}.read_data_subset")
+
+            schedules.append(
+                {
+                    "id": plan_id,
+                    "name": str(item.get("name") or "").strip()[:80]
+                    or f"{ACTION_NAMES[action]} {index + 1}",
+                    "enabled": _as_bool(item.get("enabled"), True),
+                    "action": action,
+                    "cron": cron,
+                    "timezone": tz,
+                    "mode": mode,
+                    "read_data_subset": subset,
+                    "prune": _as_bool(item.get("prune"), True),
+                    "verify_paths": _str_list(item.get("verify_paths"), f"{field}.verify_paths"),
+                }
+            )
+        return schedules
+
+    # ------------------------------------------------------------ 保留策略
+
+    def _normalize_retention(self, raw: dict, timezone: str) -> dict:
+        retention_raw = raw.get("retention") or {}
+        rules_raw = retention_raw.get("rules")
+        if not isinstance(rules_raw, list) or not rules_raw:
+            rules_raw = [retention_raw] if retention_raw and "rules" not in retention_raw else []
+
+        rules: list[dict] = []
+        used: set[str] = set()
+        for index, item in enumerate(rules_raw):
+            if not isinstance(item, dict):
+                raise TaskError(f"retention.rules[{index}] 必须是对象", f"retention.rules[{index}]")
+            field = f"retention.rules[{index}]"
+            keep_within = str(item.get("keep_within") or "").strip() or None
+            if keep_within and not DURATION_PATTERN.match(keep_within):
+                raise TaskError("keep_within 格式应形如 30d、12h、2y", f"{field}.keep_within")
+            keep = {
+                "keep_last": _as_int(item.get("keep_last", 0), f"{field}.keep_last", 0, 3650),
+                "keep_hourly": _as_int(item.get("keep_hourly", 0), f"{field}.keep_hourly", 0, 8760),
+                "keep_daily": _as_int(item.get("keep_daily", 0), f"{field}.keep_daily", 0, 3650),
+                "keep_weekly": _as_int(item.get("keep_weekly", 0), f"{field}.keep_weekly", 0, 3650),
+                "keep_monthly": _as_int(item.get("keep_monthly", 0), f"{field}.keep_monthly", 0, 3650),
+                "keep_yearly": _as_int(item.get("keep_yearly", 0), f"{field}.keep_yearly", 0, 100),
+            }
+            if not any(keep.values()) and not keep_within:
+                raise TaskError(
+                    "保留策略至少需要一条规则（keep_last/hourly/daily/weekly/monthly/yearly 或 keep_within）",
+                    f"{field}.keep_daily",
+                )
+
+            schedule_items = item.get("schedules") or []
+            if not isinstance(schedule_items, list):
+                raise TaskError(f"{field}.schedules 必须是数组", f"{field}.schedules")
+            bound: list[dict] = []
+            for sub_index, sub in enumerate(schedule_items):
+                sub_field = f"{field}.schedules[{sub_index}]"
+                if isinstance(sub, str):
+                    sub = {"cron": sub}
+                if not isinstance(sub, dict):
+                    raise TaskError(f"{sub_field} 必须是对象或 cron 字符串", sub_field)
+                cron = _as_str(sub.get("cron"), f"{sub_field}.cron", max_len=120)
+                tz = str(sub.get("timezone") or timezone).strip() or timezone
+                _validate_cron(cron, tz, f"{sub_field}.cron")
+                bound.append({"cron": cron, "timezone": tz})
+
+            rule_id = str(item.get("id") or "").strip()
+            if not PLAN_ID_PATTERN.match(rule_id) or rule_id in used:
+                rule_id = self.next_task_id()[-10:]
+            used.add(rule_id)
+
+            rules.append(
+                {
+                    "id": rule_id,
+                    "name": str(item.get("name") or "").strip()[:80] or f"保留策略 {index + 1}",
+                    "enabled": _as_bool(item.get("enabled"), True),
+                    **keep,
+                    "keep_within": keep_within,
+                    "keep_tag_full": _as_bool(item.get("keep_tag_full"), True),
+                    "auto_prune": _as_bool(item.get("auto_prune"), True),
+                    "run_after_backup": _as_bool(item.get("run_after_backup"), True),
+                    "schedules": bound,
+                }
+            )
+        return {"rules": rules}
 
     def validate(self, payload: dict, task_id: str | None = None) -> dict:
         self.ensure_loaded()
@@ -469,6 +531,57 @@ class TaskService:
         return _join(self.services.app_config["paths"]["backup_root"], task_id or "<task-id>")
 
 
+def _legacy_schedules(raw: dict) -> list[dict]:
+    """把 v0.4.x 的 schedule/full_backup/verify 字段翻译成计划列表。"""
+    plans: list[dict] = []
+    schedule = raw.get("schedule") or {}
+    backup = raw.get("backup") or {}
+    if isinstance(schedule, dict) and schedule.get("cron"):
+        plans.append(
+            {
+                "name": "默认备份计划",
+                "action": "backup",
+                "cron": schedule["cron"],
+                "timezone": schedule.get("timezone"),
+                "mode": backup.get("mode") or "incremental",
+            }
+        )
+    full = raw.get("full_backup") or {}
+    if isinstance(full, dict) and full.get("enabled") and full.get("cron"):
+        plans.append(
+            {
+                "name": "全量基线计划",
+                "action": "full_backup",
+                "cron": full["cron"],
+                "timezone": schedule.get("timezone") if isinstance(schedule, dict) else None,
+                "mode": "full",
+            }
+        )
+    verify = raw.get("verify") or {}
+    if isinstance(verify, dict):
+        if verify.get("check_enabled", True) and verify.get("check_cron"):
+            plans.append(
+                {
+                    "name": "仓库校验计划",
+                    "action": "check",
+                    "cron": verify["check_cron"],
+                    "timezone": schedule.get("timezone") if isinstance(schedule, dict) else None,
+                    "read_data_subset": verify.get("read_data_subset"),
+                }
+            )
+        if verify.get("restore_test_cron_enabled") and verify.get("restore_test_cron"):
+            plans.append(
+                {
+                    "name": "恢复演练计划",
+                    "action": "restore_test",
+                    "cron": verify["restore_test_cron"],
+                    "timezone": schedule.get("timezone") if isinstance(schedule, dict) else None,
+                    "verify_paths": verify.get("verify_paths") or [],
+                }
+            )
+    return plans
+
+
 def _join(base: str, child: str) -> str:
     separator = "\\" if re.match(r"^[A-Za-z]:[\\/]", base) or "\\" in base else "/"
     return f"{base.rstrip('/\\')}{separator}{child}"
@@ -478,8 +591,7 @@ def _fingerprint(task: dict) -> str:
     keys = ("name", "enabled", "repository", "password_file", "source_paths", "exclude_patterns", "tags")
     payload = "|".join(str(task.get(key)) for key in keys)
     payload += str(task.get("host")) + str(task.get("backup"))
-    payload += str(task.get("schedule")) + str(task.get("retention")) + str(task.get("verify"))
-    payload += str(task.get("full_backup")) + str(task.get("notify"))
+    payload += str(task.get("schedules")) + str(task.get("retention"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
 
 
@@ -496,15 +608,6 @@ def _to_file_dict(task: dict) -> dict:
         "tags": list(task["tags"]),
         "host": task.get("host"),
         "backup": dict(task.get("backup") or {}),
-        "schedule": {
-            "cron": task["schedule"]["cron"],
-            "timezone": task["schedule"]["timezone"],
-        },
-        "full_backup": {
-            "enabled": bool(task["full_backup"]["enabled"]),
-            "cron": task["full_backup"]["cron"],
-        },
-        "retention": dict(task["retention"]),
-        "verify": dict(task["verify"]),
-        "notify": dict(task["notify"]),
+        "schedules": [dict(item) for item in task.get("schedules") or []],
+        "retention": {"rules": [dict(item) for item in (task.get("retention") or {}).get("rules") or []]},
     }

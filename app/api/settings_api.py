@@ -24,6 +24,7 @@ def get_settings():
                 "enabled": bool(alerts_cfg.get("enabled", True)),
                 "recipients": mailer.load_recipients(),
                 "min_level": alerts_cfg.get("min_level", "error"),
+                "on_success": bool(alerts_cfg.get("on_success", False)),
                 "cooldown_minutes": int(alerts_cfg.get("cooldown_minutes", 30)),
                 "max_attempts": int(alerts_cfg.get("max_attempts", 3)),
             },
@@ -65,6 +66,8 @@ def update_settings():
             if level not in ("error", "warn"):
                 raise ApiError("VALIDATION_FAILED", "min_level 只能是 error 或 warn", 422, "alerts.min_level")
             section["min_level"] = level
+        if "on_success" in alerts:
+            section["on_success"] = bool(alerts["on_success"])
         if "cooldown_minutes" in alerts:
             try:
                 section["cooldown_minutes"] = max(0, int(alerts["cooldown_minutes"]))

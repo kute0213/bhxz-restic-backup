@@ -6,6 +6,7 @@ const ROUTES = [
   { pattern: /^\/tasks\/new$/, view: "task-form", title: "新建任务" },
   { pattern: /^\/tasks\/([^/]+)\/edit$/, view: "task-form", title: "编辑任务", params: (m) => ({ taskId: decodeURIComponent(m[1]) }) },
   { pattern: /^\/tasks\/([^/]+)$/, view: "task-detail", title: "任务详情", params: (m) => ({ taskId: decodeURIComponent(m[1]) }) },
+  { pattern: /^\/runs\/(\d+)$/, view: "run-detail", title: "执行详情" },
   { pattern: /^\/snapshots$/, view: "snapshots", title: "快照" },
   { pattern: /^\/restore$/, view: "restore", title: "恢复" },
   { pattern: /^\/verify$/, view: "verify", title: "校验" },

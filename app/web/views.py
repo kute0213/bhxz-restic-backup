@@ -17,6 +17,7 @@ VIEWS = {
     "tasks": "任务",
     "task-form": "任务配置",
     "task-detail": "任务详情",
+    "run-detail": "执行详情",
     "snapshots": "快照",
     "restore": "恢复",
     "verify": "校验",
@@ -82,6 +83,12 @@ def task_detail(task_id: str):
 @page_login_required
 def task_edit(task_id: str):
     return render_page("task-form", "编辑任务", task_id=task_id)
+
+
+@bp.get("/runs/<int:run_id>")
+@page_login_required
+def run_detail(run_id: int):
+    return render_page("run-detail", "执行详情", run_id=run_id)
 
 
 @bp.get("/snapshots")

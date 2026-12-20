@@ -26,8 +26,9 @@ class AlertService:
     def evaluate_run(self, run: dict, task: dict) -> None:
         status = run.get("status")
         kind = run.get("kind")
+        alerts_cfg = self.services.app_config.get("alerts", {})
         if status == "success":
-            if kind in ("backup", "full") and (task.get("notify") or {}).get("on_success"):
+            if kind in ("backup", "full") and alerts_cfg.get("on_success"):
                 self._notify_success(run, task)
             return
         level = "error"
@@ -78,10 +79,8 @@ class AlertService:
             self.services.log_store.warn("alert", "alert.disabled", f"告警未启用，跳过：{subject}", task_id=task_id)
             return
 
-        min_level = str((task or {}).get("notify", {}).get("min_level") or alerts_cfg.get("min_level") or "error")
+        min_level = str(alerts_cfg.get("min_level") or "error")
         if not ignore_min_level and LEVEL_RANK.get(level, 2) < LEVEL_RANK.get(min_level, 2):
-            return
-        if task is not None and not task.get("notify", {}).get("enabled", True):
             return
 
         cooldown = int(alerts_cfg.get("cooldown_minutes", 30))
@@ -115,13 +114,9 @@ class AlertService:
         )
         self.services.executor.submit(self._deliver, alert_id, mail_settings, recipients, subject, body)
 
-    def _recipients(self, task: dict | None) -> list[str]:
-        result = list(mailer.load_recipients())
-        if task:
-            for item in task.get("notify", {}).get("extra_recipients", []):
-                if item not in result:
-                    result.append(item)
-        return result
+    def _recipients(self, task: dict | None = None) -> list[str]:
+        """收件人统一来自设置页（全局告警配置）。"""
+        return list(mailer.load_recipients())
 
     def _deliver(
         self,

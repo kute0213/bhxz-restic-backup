@@ -12,30 +12,34 @@ import {
   toast,
 } from "../ui.js";
 
+const ACTION_LABELS = {
+  backup: "备份",
+  full_backup: "全量备份",
+  check: "仓库校验",
+  restore_test: "恢复演练",
+  forget: "保留清理",
+};
+
 function infoItem(label, value) {
   return `<div class="info-item"><span class="label">${escapeHtml(label)}</span><span class="value">${value}</span></div>`;
 }
 
-function scheduleText(cron) {
-  return `${escapeHtml(describeCron(cron))}<div class="dim mono">${escapeHtml(cron)}</div>`;
-}
-
-function retentionText(retention) {
+function retentionText(rule) {
   const parts = [];
-  if (retention.keep_last) parts.push(`最近 ${retention.keep_last}`);
-  if (retention.keep_hourly) parts.push(`每小时 ${retention.keep_hourly}`);
-  if (retention.keep_daily) parts.push(`每日 ${retention.keep_daily}`);
-  if (retention.keep_weekly) parts.push(`每周 ${retention.keep_weekly}`);
-  if (retention.keep_monthly) parts.push(`每月 ${retention.keep_monthly}`);
-  if (retention.keep_yearly) parts.push(`每年 ${retention.keep_yearly}`);
-  if (retention.keep_within) parts.push(`窗口 ${retention.keep_within}`);
-  if (retention.keep_tag_full) parts.push("保底 full");
-  if (retention.auto_prune) parts.push("自动 prune");
+  if (rule.keep_last) parts.push(`最近 ${rule.keep_last}`);
+  if (rule.keep_hourly) parts.push(`每小时 ${rule.keep_hourly}`);
+  if (rule.keep_daily) parts.push(`每日 ${rule.keep_daily}`);
+  if (rule.keep_weekly) parts.push(`每周 ${rule.keep_weekly}`);
+  if (rule.keep_monthly) parts.push(`每月 ${rule.keep_monthly}`);
+  if (rule.keep_yearly) parts.push(`每年 ${rule.keep_yearly}`);
+  if (rule.keep_within) parts.push(`窗口 ${rule.keep_within}`);
+  if (rule.keep_tag_full) parts.push("保底 full");
+  if (rule.auto_prune) parts.push("自动 prune");
   return parts.join(" / ") || "未设置";
 }
 
 function backupText(backup) {
-  const parts = [backup.mode === "full" ? "每次全量" : "增量", `压缩 ${backup.compression || "auto"}`];
+  const parts = [backup.mode === "full" ? "默认全量" : "默认增量", `压缩 ${backup.compression || "auto"}`];
   if (backup.one_file_system) parts.push("不跨文件系统");
   if (backup.exclude_caches) parts.push("跳过缓存目录");
   if (backup.exclude_larger) parts.push(`超过 ${backup.exclude_larger} 跳过`);
@@ -71,10 +75,12 @@ export function initTaskDetail(root, params = {}) {
     $("#detail-edit", root).dataset.link = "";
 
     const next = task.next_runs || {};
-    const nextLines = Object.entries(next)
-      .filter(([, value]) => value)
-      .map(([kind, value]) => `${kind}: ${fmtTime(value)}`)
-      .join("　");
+    const nextTimes = Object.values(next).filter(Boolean).sort();
+    const nextLines = nextTimes.length ? fmtTime(nextTimes[0]) : "未排期";
+    const plans = task.schedules || [];
+    const rules = (task.retention || {}).rules || [];
+    const enabledPlans = plans.filter((plan) => plan.enabled !== false).length;
+
     $("#detail-info", root).innerHTML = `<div class="info-grid">
       ${infoItem("仓库路径", `<span class="mono">${escapeHtml(task.repository_effective)}</span>`)}
       ${infoItem("仓库模式", task.repository_mode === "default" ? "统一备份位置" : "自定义目录")}
@@ -87,26 +93,47 @@ export function initTaskDetail(root, params = {}) {
           (task.host ? '<span class="dim">（任务自定义）</span>' : '<span class="dim">（系统默认）</span>')
       )}
       ${infoItem("备份参数", escapeHtml(backupText(task.backup || {})))}
-      ${infoItem("备份计划", scheduleText(task.schedule.cron))}
-      ${infoItem("全量基线", task.full_backup.enabled ? scheduleText(task.full_backup.cron) : "未启用")}
-      ${infoItem("下次执行", `<span class="mono">${escapeHtml(nextLines || "未排期")}</span>`)}
-      ${infoItem("保留策略", escapeHtml(retentionText(task.retention)))}
-      ${infoItem(
-        "校验",
-        task.verify.check_enabled === false
-          ? "结构校验已关闭"
-          : `check ${escapeHtml(task.verify.check_cron)}${
-              task.verify.restore_test_cron_enabled ? `；演练 ${escapeHtml(task.verify.restore_test_cron)}` : ""
-            }`
-      )}
+      ${infoItem("执行计划", `${plans.length} 个（启用 ${enabledPlans} 个）`)}
+      ${infoItem("保留策略", `${rules.length} 条`)}
+      ${infoItem("下次执行", `<span class="mono">${escapeHtml(nextLines)}</span>`)}
       ${infoItem("标签", task.tags.length ? task.tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join("") : '<span class="dim">无</span>')}
-      ${infoItem(
-        "告警",
-        task.notify.enabled
-          ? `最低级别 ${escapeHtml(task.notify.min_level)}${task.notify.on_success ? " · 成功也通知" : ""}`
-          : "已关闭"
-      )}
     </div>`;
+
+    const planRows = plans
+      .map((plan) => {
+        const nextRun = next[`plan:${plan.id}`];
+        return `<tr>
+          <td><strong>${escapeHtml(plan.name || plan.id)}</strong><div class="dim mono">${escapeHtml(plan.id)}</div></td>
+          <td>${escapeHtml(ACTION_LABELS[plan.action] || plan.action)}${
+            plan.action === "backup" ? `<div class="dim">${plan.mode === "full" ? "全量" : "增量"}</div>` : ""
+          }</td>
+          <td class="mono">${escapeHtml(plan.cron)}<div class="dim">${escapeHtml(describeCron(plan.cron))}</div></td>
+          <td>${plan.enabled === false ? '<span class="chip">已停用</span>' : '<span class="chip chip-ok">启用</span>'}</td>
+          <td class="mono dim">${nextRun ? fmtTime(nextRun) : "-"}</td>
+        </tr>`;
+      })
+      .join("");
+    $("#detail-plans", root).innerHTML = plans.length
+      ? `<table class="data"><thead><tr><th>计划</th><th>动作</th><th>cron</th><th>状态</th><th>下次执行</th></tr></thead><tbody>${planRows}</tbody></table>`
+      : '<p class="dim">尚未配置执行计划，只能手动运行</p>';
+    $("#detail-plan-count", root).textContent = `${plans.length} 个`;
+
+    const ruleRows = rules
+      .map((rule) => {
+        const crons = (rule.schedules || []).map((item) => item.cron || item);
+        return `<tr>
+          <td><strong>${escapeHtml(rule.name || rule.id)}</strong><div class="dim mono">${escapeHtml(rule.id)}</div></td>
+          <td class="dim">${escapeHtml(retentionText(rule))}</td>
+          <td class="mono dim">${crons.length ? crons.map(escapeHtml).join("<br>") : "仅备份后执行"}${
+            rule.enabled === false ? '<div class="chip">已停用</div>' : ""
+          }</td>
+        </tr>`;
+      })
+      .join("");
+    $("#detail-retentions", root).innerHTML = rules.length
+      ? `<table class="data"><thead><tr><th>策略</th><th>规则</th><th>定时</th></tr></thead><tbody>${ruleRows}</tbody></table>`
+      : '<p class="dim">尚未配置保留策略</p>';
+    $("#detail-rule-count", root).textContent = `${rules.length} 条`;
     return task;
   }
 
@@ -123,7 +150,7 @@ export function initTaskDetail(root, params = {}) {
     runsItems = runsItems.concat(rows);
     const total = meta.total ?? runsItems.length;
     const table = runsItems.length
-      ? `<table class="data"><thead><tr><th>开始</th><th>类型</th><th>状态</th><th>新增</th><th>耗时</th><th>错误</th></tr></thead><tbody>${runsItems
+      ? `<table class="data"><thead><tr><th>开始</th><th>类型</th><th>状态</th><th>新增</th><th>耗时</th><th>错误</th><th></th></tr></thead><tbody>${runsItems
           .map(
             (run) => `<tr>
               <td class="mono">${fmtTime(run.started_at)}</td>
@@ -132,6 +159,7 @@ export function initTaskDetail(root, params = {}) {
               <td class="num">${fmtBytes(run.data_added)}</td>
               <td class="num">${fmtDuration(run.duration_ms)}</td>
               <td class="dim">${escapeHtml(run.error_code || "")} ${escapeHtml((run.error_message || "").slice(0, 60))}</td>
+              <td><a class="btn btn-sm" href="/runs/${run.id}" data-link>详情</a></td>
             </tr>`
           )
           .join("")}</tbody></table>`

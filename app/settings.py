@@ -7,7 +7,7 @@ import socket
 from pathlib import Path
 
 APP_NAME = "restic-backup"
-VERSION = "0.4.0"
+VERSION = "0.5.0"
 
 ADMIN_USERNAME = os.environ.get("RB_ADMIN_USERNAME", "admin")
 DEFAULT_ADMIN_PASSWORD = os.environ.get("RB_ADMIN_PASSWORD", "admin1324")
@@ -108,6 +108,7 @@ def default_app_config() -> dict:
         "alerts": {
             "enabled": True,
             "min_level": "error",
+            "on_success": False,
             "cooldown_minutes": 30,
             "max_attempts": 3,
             "disk_free_warn_percent": 15,

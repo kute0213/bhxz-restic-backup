@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ title }} · Restic 备份面板</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/components.css') }}">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/pages.css') }}">
-  <script type="module" src="{{ url_for('static', filename='js/app.js') }}"></script>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}?v={{ version }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}?v={{ version }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/components.css') }}?v={{ version }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/pages.css') }}?v={{ version }}">
+  <script type="module" src="{{ url_for('static', filename='js/app.js') }}?v={{ version }}"></script>
 </head>
 <body data-view="{{ view }}">
 <div class="app-shell">

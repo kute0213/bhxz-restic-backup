@@ -32,28 +32,7 @@ DEFAULT_TASK = {
         "read_concurrency": 0,
         "skip_if_unchanged": False,
     },
-    "schedule": {"cron": "0 3 * * *"},
-    "full_backup": {"enabled": False, "cron": "0 4 * * 0"},
-    "retention": {
-        "keep_last": 0,
-        "keep_hourly": 0,
-        "keep_daily": 7,
-        "keep_weekly": 4,
-        "keep_monthly": 6,
-        "keep_yearly": 0,
-        "keep_within": None,
-        "keep_tag_full": True,
-        "auto_prune": True,
-    },
-    "verify": {
-        "check_enabled": True,
-        "check_cron": "0 5 * * 6",
-        "restore_test_cron": "0 6 1 * *",
-        "restore_test_cron_enabled": False,
-        "read_data_subset": None,
-        "verify_paths": [],
-    },
-    "notify": {"enabled": True, "min_level": "error", "on_success": False, "extra_recipients": []},
+    "retention": {"rules": []},
 }
 
 

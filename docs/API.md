@@ -84,11 +84,10 @@
 | POST | `/api/tasks/<id>/repo/unlock` | 清除仓库锁（危险，需 `confirm=<id>`） |
 | DELETE | `/api/tasks/<id>/repo` | 删除整个本地仓库（需 `confirm=<id>` + 二次密码） |
 
-新建任务请求体（`repository` / `password_file` 可省略，省略即使用统一备份位置下的默认子目录）：
+新建任务请求体（`id` 可省略，省略时由雪花算法生成；`repository` / `password_file` 可省略，省略即使用默认子目录）：
 
 ```json
 {
-  "id": "prod-web",
   "name": "生产 Web 站点",
   "enabled": true,
   "repository": null,
@@ -96,12 +95,27 @@
   "source_paths": ["D:/inetpub/wwwroot"],
   "exclude_patterns": ["*/node_modules"],
   "tags": ["prod"],
-  "backup": { "mode": "incremental" },
-  "schedule": { "cron": "0 3 * * *", "timezone": "Asia/Shanghai" },
-  "full_backup": { "enabled": true, "cron": "0 4 * * 0" },
-  "retention": { "keep_daily": 7, "keep_weekly": 4, "keep_monthly": 6, "keep_tag_full": true, "auto_prune": true },
-  "verify": { "check_cron": "0 5 * * 6", "restore_test_cron": "0 6 1 * *", "restore_test_cron_enabled": true, "read_data_subset": "5%", "verify_paths": [] },
-  "notify": { "enabled": true, "min_level": "error", "extra_recipients": [] }
+  "backup": { "mode": "incremental", "compression": "auto" },
+  "schedules": [
+    { "name": "每日增量", "action": "backup", "cron": "0 3 * * *", "timezone": "Asia/Shanghai", "mode": "incremental" },
+    { "name": "每周全量", "action": "full_backup", "cron": "0 4 * * 0", "mode": "full" },
+    { "name": "每周校验", "action": "check", "cron": "0 5 * * 6", "read_data_subset": "5%" },
+    { "name": "每日清理", "action": "forget", "cron": "0 6 * * *", "prune": true }
+  ],
+  "retention": {
+    "rules": [
+      {
+        "name": "每日保留",
+        "keep_daily": 7,
+        "keep_weekly": 4,
+        "keep_monthly": 6,
+        "keep_tag_full": true,
+        "auto_prune": true,
+        "run_after_backup": true,
+        "schedules": [{ "cron": "0 7 * * *" }, { "cron": "0 19 * * *" }]
+      }
+    ]
+  }
 }
 ```
 
@@ -111,18 +125,20 @@
 {
   "ok": true,
   "data": {
-    "id": "prod-web",
+    "id": "393039196553322496",
     "repository": null,
-    "repository_effective": "D:/backup/prod-web",
+    "repository_effective": "D:/backup/393039196553322496",
     "repository_mode": "default",
     "password_file": null,
-    "password_file_effective": "data/passwords/prod-web.key",
-    "repo_exists": false
+    "password_file_effective": "data/passwords/393039196553322496.key",
+    "repo_exists": false,
+    "schedules": [{ "id": "4129647616", "name": "每日增量", "action": "backup", "cron": "0 3 * * *" }],
+    "retention": { "rules": [{ "id": "4133841920", "name": "每日保留", "keep_daily": 7 }] }
   }
 }
 ```
 
-`repository_mode` 为 `default`（跟随统一备份位置）或 `custom`（任务自定义）。
+`repository_mode` 为 `default`（跟随统一备份位置）或 `custom`（任务自定义）。告警配置不在任务体内，统一通过 `PUT /api/settings` 的 `alerts` 段维护。
 
 ---
 

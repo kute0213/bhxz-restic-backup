@@ -114,10 +114,13 @@ def run_full_backup(task_id: str):
 @login_required
 def run_forget(task_id: str):
     svc = services()
-    task = svc.task_service.get(task_id)
-    prune = bool(body().get("prune", task["retention"].get("auto_prune", True)))
-    run_id = svc.retention_service.start(task_id, trigger="manual", prune=prune)
-    audit("task.forget", task_id, {"run_id": run_id, "prune": prune})
+    data = body()
+    prune = data.get("prune")
+    if prune is not None:
+        prune = bool(prune)
+    rule_id = str(data.get("rule_id") or "").strip() or None
+    run_id = svc.retention_service.start(task_id, trigger="manual", prune=prune, rule_id=rule_id)
+    audit("task.forget", task_id, {"run_id": run_id, "prune": prune, "rule_id": rule_id})
     return ok({"run_id": run_id, "task_id": task_id})
 
 

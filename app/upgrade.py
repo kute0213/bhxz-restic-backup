@@ -22,7 +22,9 @@ from app.storage import config_store, sqlite
 from app.storage.config_store import DEFAULT_TASK
 
 # 配置文件结构版本：新增默认键或数据库列时 +1
-CURRENT_CONFIG_VERSION = 2
+# v3：任务由「单个 schedule / full_backup / verify / notify」迁移为
+#     「执行计划列表 schedules + 保留策略列表 retention.rules」，告警改为全局配置。
+CURRENT_CONFIG_VERSION = 3
 
 
 def _missing_paths(default: dict, current: dict, prefix: str = "") -> list[str]:
@@ -70,8 +72,92 @@ def ensure_app_config(dry_run: bool = False) -> list[str]:
     return missing
 
 
+def migrate_task_config(raw: dict) -> list[str]:
+    """把 v0.4.x 的单计划任务配置迁移为计划列表 + 保留策略列表。"""
+    changed: list[str] = []
+
+    if "schedules" not in raw:
+        plans: list[dict] = []
+        schedule = raw.get("schedule") if isinstance(raw.get("schedule"), dict) else {}
+        backup = raw.get("backup") if isinstance(raw.get("backup"), dict) else {}
+        if schedule.get("cron"):
+            plans.append(
+                {
+                    "name": "默认备份计划",
+                    "enabled": True,
+                    "action": "backup",
+                    "cron": schedule["cron"],
+                    "timezone": schedule.get("timezone") or None,
+                    "mode": backup.get("mode") or "incremental",
+                }
+            )
+        full = raw.get("full_backup") if isinstance(raw.get("full_backup"), dict) else {}
+        if full.get("enabled") and full.get("cron"):
+            plans.append(
+                {
+                    "name": "全量基线计划",
+                    "enabled": True,
+                    "action": "full_backup",
+                    "cron": full["cron"],
+                    "timezone": schedule.get("timezone") or None,
+                    "mode": "full",
+                }
+            )
+        verify = raw.get("verify") if isinstance(raw.get("verify"), dict) else {}
+        if verify.get("check_enabled", True) and verify.get("check_cron"):
+            plans.append(
+                {
+                    "name": "仓库校验计划",
+                    "enabled": True,
+                    "action": "check",
+                    "cron": verify["check_cron"],
+                    "timezone": schedule.get("timezone") or None,
+                    "read_data_subset": verify.get("read_data_subset") or None,
+                }
+            )
+        if verify.get("restore_test_cron_enabled") and verify.get("restore_test_cron"):
+            plans.append(
+                {
+                    "name": "恢复演练计划",
+                    "enabled": True,
+                    "action": "restore_test",
+                    "cron": verify["restore_test_cron"],
+                    "timezone": schedule.get("timezone") or None,
+                    "verify_paths": verify.get("verify_paths") or [],
+                }
+            )
+        raw["schedules"] = plans
+        changed.append("schedules")
+
+    retention = raw.get("retention")
+    if isinstance(retention, dict) and "rules" not in retention:
+        rule = {
+            "name": "默认保留策略",
+            "enabled": True,
+            "keep_last": retention.get("keep_last", 0),
+            "keep_hourly": retention.get("keep_hourly", 0),
+            "keep_daily": retention.get("keep_daily", 7),
+            "keep_weekly": retention.get("keep_weekly", 4),
+            "keep_monthly": retention.get("keep_monthly", 6),
+            "keep_yearly": retention.get("keep_yearly", 0),
+            "keep_within": retention.get("keep_within"),
+            "keep_tag_full": retention.get("keep_tag_full", True),
+            "auto_prune": retention.get("auto_prune", True),
+            "run_after_backup": True,
+            "schedules": [],
+        }
+        raw["retention"] = {"rules": [rule]}
+        changed.append("retention.rules")
+
+    for key in ("schedule", "full_backup", "verify", "notify"):
+        if key in raw:
+            raw.pop(key)
+            changed.append(f"removed:{key}")
+    return changed
+
+
 def ensure_task_configs(dry_run: bool = False) -> dict[str, list[str]]:
-    """为每个任务配置补齐缺失键（只补不覆盖）。返回 任务ID -> 缺失键列表。"""
+    """为每个任务配置执行结构迁移并补齐缺失键（只补不覆盖）。"""
     changed: dict[str, list[str]] = {}
     if not settings.TASKS_DIR.exists():
         return changed
@@ -79,10 +165,11 @@ def ensure_task_configs(dry_run: bool = False) -> dict[str, list[str]]:
         raw = _read_yaml(path)
         if raw is None:
             continue
+        migrated = migrate_task_config(raw)
         missing = _missing_paths(DEFAULT_TASK, raw)
-        if not missing:
+        if not migrated and not missing:
             continue
-        changed[path.stem] = missing
+        changed[path.stem] = migrated + missing
         if not dry_run:
             config_store.atomic_write_yaml(path, config_store.deep_merge(DEFAULT_TASK, raw))
     return changed

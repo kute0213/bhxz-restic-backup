@@ -2,7 +2,7 @@
 
 基于 **restic + Python + Flask** 的 Windows 服务器备份管理系统：增量去重备份、VSS 热备份、定时调度、保留策略、校验与恢复演练、失败邮件告警、Web 管理面板。
 
-> **当前状态**：v0.4.0 已实现全部功能（后端引擎、API、内置调度、白色+深灰 MCSM 风格面板、恢复与校验、告警、SSE 实时日志、自动升级）。
+> **当前状态**：v0.5.0 已实现全部功能（后端引擎、API、内置调度、计划列表与保留策略列表、雪花 ID、执行详情页、SSE 实时日志、自动升级、白色+深灰 MCSM 风格面板）。
 > 上线前请按 [首次并行验证清单](VERIFICATION.md) 在 Windows 实机走完验收流程。
 
 ---
@@ -98,20 +98,27 @@ restic -r D:\backup\prod-web --password-file D:\restic-backup\data\passwords\pro
 面板「任务 → 新建」，按向导填写；或直接创建 `data/config/tasks/prod-web.yaml`（不写 `repository` 即使用统一备份位置）：
 
 ```yaml
-id: prod-web
+id: "393039196553322496"              # 雪花 ID；面板新建留空即自动生成
 name: 生产 Web 站点
 enabled: true
-repository: null                      # → <备份位置>/prod-web；要自定义就写绝对路径
-password_file: null                   # → data/passwords/prod-web.key
+repository: null                      # → <备份位置>/<任务ID>；要自定义就写绝对路径
+password_file: null                   # → data/passwords/<任务ID>.key
 source_paths: ["D:/inetpub/wwwroot", "E:/app/data"]
 exclude_patterns: ["*/node_modules", "*.log", "*/Cache/*"]
 tags: ["prod", "web"]
-schedule: {cron: "0 3 * * *", timezone: "Asia/Shanghai"}
-full_backup: {enabled: true, cron: "0 4 * * 0"}
-retention: {keep_daily: 7, keep_weekly: 4, keep_monthly: 6, keep_tag_full: true, auto_prune: true}
-verify: {check_cron: "0 5 * * 6", restore_test_cron: "0 6 1 * *", restore_test_cron_enabled: true, read_data_subset: "5%", verify_paths: []}
-notify: {enabled: true, min_level: "error", extra_recipients: []}
+schedules:
+  - {id: "s1", name: 每日增量, enabled: true, action: backup, cron: "0 3 * * *", mode: incremental}
+  - {id: "s2", name: 每周全量, enabled: true, action: full_backup, cron: "0 4 * * 0", mode: full}
+  - {id: "s3", name: 每周校验, enabled: true, action: check, cron: "0 5 * * 6", read_data_subset: "5%"}
+  - {id: "s4", name: 每日清理, enabled: true, action: forget, cron: "0 6 * * *", prune: true}
+retention:
+  rules:
+    - {id: "r1", name: 每日保留, enabled: true, keep_daily: 7, keep_weekly: 4, keep_monthly: 6,
+       keep_tag_full: true, auto_prune: true, run_after_backup: true,
+       schedules: [{cron: "0 7 * * *"}, {cron: "0 19 * * *"}]}
 ```
+
+告警（收件人、最低级别、成功通知、冷却）统一在「设置 → 邮件告警」配置，任务里不再单独设置。
 
 保存后自动生效（热重载），无需重启。字段含义见 [配置规范](CONFIG.md)。
 

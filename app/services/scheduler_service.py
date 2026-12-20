@@ -1,4 +1,4 @@
-"""主进程内调度：APScheduler 任务注册、对齐与下次执行时间。"""
+"""主进程内调度：按任务的执行计划列表与保留策略定时任务注册 APScheduler。"""
 
 from __future__ import annotations
 
@@ -65,34 +65,25 @@ class SchedulerService:
             if not task["enabled"]:
                 continue
             task_id = task["id"]
-            timezone = task["schedule"]["timezone"]
-            desired[f"backup:{task_id}"] = (
-                task["schedule"]["cron"],
-                self._trigger_backup,
-                (task_id, (task.get("backup") or {}).get("mode") == "full"),
-                timezone,
-            )
-            if task["full_backup"]["enabled"]:
-                desired[f"full:{task_id}"] = (
-                    task["full_backup"]["cron"],
-                    self._trigger_backup,
-                    (task_id, True),
-                    timezone,
+            for plan in task.get("schedules") or []:
+                if not plan.get("enabled", True):
+                    continue
+                desired[f"plan:{task_id}:{plan['id']}"] = (
+                    plan["cron"],
+                    self._trigger_plan,
+                    (task_id, plan["id"]),
+                    plan["timezone"],
                 )
-            if task["verify"].get("check_enabled", True):
-                desired[f"check:{task_id}"] = (
-                    task["verify"]["check_cron"],
-                    self._trigger_check,
-                    (task_id, task["verify"].get("read_data_subset")),
-                    timezone,
-                )
-            if task["verify"]["restore_test_cron_enabled"]:
-                desired[f"restoretest:{task_id}"] = (
-                    task["verify"]["restore_test_cron"],
-                    self._trigger_restore_test,
-                    (task_id,),
-                    timezone,
-                )
+            for rule in (task.get("retention") or {}).get("rules") or []:
+                if not rule.get("enabled", True):
+                    continue
+                for index, bound in enumerate(rule.get("schedules") or []):
+                    desired[f"retention:{task_id}:{rule['id']}:{index}"] = (
+                        bound["cron"],
+                        self._trigger_retention,
+                        (task_id, rule["id"]),
+                        bound["timezone"],
+                    )
 
         existing = {
             job.id for job in self._scheduler.get_jobs() if job.id not in (WATCH_JOB, MAINTENANCE_JOB)
@@ -129,13 +120,22 @@ class SchedulerService:
 
     # ------------------------------------------------------------ 查询
 
-    def next_runs(self, task_id: str) -> dict:
+    def next_runs(self, task_id: str) -> dict[str, str]:
+        """返回 {计划/策略键: 下次执行时间}，供任务详情与总览展示。"""
         if self._scheduler is None:
             return {}
-        result: dict[str, str | None] = {}
+        result: dict[str, str] = {}
         for job in self._scheduler.get_jobs():
-            if job.id.endswith(f":{task_id}"):
-                result[job.id.split(":", 1)[0]] = iso(job.next_run_time)
+            parts = job.id.split(":")
+            if len(parts) < 3 or parts[1] != task_id:
+                continue
+            if parts[0] == "plan":
+                key = f"plan:{parts[2]}"
+            elif parts[0] == "retention":
+                key = f"retention:{parts[2]}:{parts[3]}"
+            else:
+                continue
+            result[key] = iso(job.next_run_time)
         return result
 
     def all_next_runs(self) -> dict[str, dict]:
@@ -145,12 +145,18 @@ class SchedulerService:
         for job in self._scheduler.get_jobs():
             if job.id in (WATCH_JOB, MAINTENANCE_JOB):
                 continue
-            prefix, _, task_id = job.id.partition(":")
-            mapping.setdefault(task_id, {})[prefix] = iso(job.next_run_time)
+            parts = job.id.split(":")
+            if len(parts) < 3:
+                continue
+            mapping.setdefault(parts[1], {})[job.id] = iso(job.next_run_time)
         return mapping
 
     def state(self) -> dict:
-        jobs = [job for job in (self._scheduler.get_jobs() if self._scheduler else []) if job.id not in (WATCH_JOB, MAINTENANCE_JOB)]
+        jobs = [
+            job
+            for job in (self._scheduler.get_jobs() if self._scheduler else [])
+            if job.id not in (WATCH_JOB, MAINTENANCE_JOB)
+        ]
         return {
             "running": self.running,
             "job_count": len(jobs),
@@ -159,34 +165,58 @@ class SchedulerService:
 
     # ------------------------------------------------------------ 回调
 
-    def _trigger_backup(self, task_id: str, full: bool) -> None:
+    def _trigger_plan(self, task_id: str, plan_id: str) -> None:
+        log = self.services.log_store
         try:
-            call = "全量基线" if full else "增量备份"
-            self.services.backup_service.start(task_id, trigger="schedule", full=full)
-            self.services.log_store.info("scheduler", "job.backup", f"计划触发{call}：{task_id}", task_id=task_id)
+            task = self.services.task_service.get(task_id)
+            plan = next((item for item in task.get("schedules") or [] if item["id"] == plan_id), None)
+            if plan is None:
+                log.warn("scheduler", "job.plan_missing", f"计划不存在，跳过：{task_id}/{plan_id}", task_id=task_id)
+                return
+            action = plan["action"]
+            if action in ("backup", "full_backup"):
+                full = action == "full_backup" or plan.get("mode") == "full"
+                self.services.backup_service.start(task_id, trigger="schedule", full=full)
+            elif action == "check":
+                self.services.verify_service.start_check(
+                    task_id, plan.get("read_data_subset"), trigger="schedule"
+                )
+            elif action == "restore_test":
+                self.services.verify_service.start_restore_test(
+                    task_id, plan.get("verify_paths"), trigger="schedule"
+                )
+            elif action == "forget":
+                run = False
+                for rule in (task.get("retention") or {}).get("rules") or []:
+                    if rule.get("enabled", True):
+                        self.services.retention_service.start(
+                            task_id, trigger="schedule", rule_id=rule["id"], prune=plan.get("prune")
+                        )
+                        run = True
+                if not run:
+                    log.warn(
+                        "scheduler", "job.no_retention_rule", f"没有可用的保留策略：{task_id}", task_id=task_id
+                    )
+            log.info(
+                "scheduler",
+                "job.triggered",
+                f"计划触发{_action_name(action)}：{task_id} · {plan.get('name') or plan_id}",
+                task_id=task_id,
+            )
         except Exception as exc:  # noqa: BLE001 - 调度回调不能抛出
-            self.services.log_store.error(
-                "scheduler", "job.backup_failed", f"计划触发备份失败：{task_id} {exc}", task_id=task_id
+            log.error(
+                "scheduler", "job.failed", f"计划触发失败：{task_id}/{plan_id} {exc}", task_id=task_id
             )
 
-    def _trigger_check(self, task_id: str, subset: str | None) -> None:
+    def _trigger_retention(self, task_id: str, rule_id: str) -> None:
         try:
-            self.services.verify_service.start_check(task_id, subset, trigger="schedule")
-            self.services.log_store.info("scheduler", "job.check", f"计划触发校验：{task_id}", task_id=task_id)
-        except Exception as exc:  # noqa: BLE001
-            self.services.log_store.error(
-                "scheduler", "job.check_failed", f"计划触发校验失败：{task_id} {exc}", task_id=task_id
-            )
-
-    def _trigger_restore_test(self, task_id: str) -> None:
-        try:
-            self.services.verify_service.start_restore_test(task_id, trigger="schedule")
+            self.services.retention_service.start(task_id, trigger="schedule", rule_id=rule_id)
             self.services.log_store.info(
-                "scheduler", "job.restore_test", f"计划触发恢复演练：{task_id}", task_id=task_id
+                "scheduler", "job.retention", f"计划触发保留策略：{task_id} · {rule_id}", task_id=task_id
             )
         except Exception as exc:  # noqa: BLE001
             self.services.log_store.error(
-                "scheduler", "job.restore_test_failed", f"计划触发恢复演练失败：{task_id} {exc}", task_id=task_id
+                "scheduler", "job.retention_failed", f"计划触发保留策略失败：{task_id} {exc}", task_id=task_id
             )
 
     # ------------------------------------------------------------ 内部
@@ -225,3 +255,13 @@ class SchedulerService:
                     shutil.rmtree(entry, ignore_errors=True)
             except OSError:
                 continue
+
+
+def _action_name(action: str) -> str:
+    return {
+        "backup": "备份",
+        "full_backup": "全量备份",
+        "check": "仓库校验",
+        "restore_test": "恢复演练",
+        "forget": "保留清理",
+    }.get(action, action)

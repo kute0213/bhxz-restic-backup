@@ -87,19 +87,29 @@
 | 函数 | 职责 |
 |---|---|
 | `ensure_app_config()` | 递归对比 `default_app_config()` 补缺失键，并同步 config `version` |
-| `ensure_task_configs()` | 递归对比 `DEFAULT_TASK` 为每个任务补键，原子写回，不覆盖已有值 |
+| `migrate_task_config()` | 把 v0.4.x 的 `schedule`/`full_backup`/`verify`/`notify` 迁移为 `schedules` + `retention.rules`，并删除旧键 |
+| `ensure_task_configs()` | 先迁移结构，再对比 `DEFAULT_TASK` 补缺失键，原子写回，不覆盖已有值 |
 | `ensure_database()` | 执行 SQLite 建表/迁移；用 `DuckDBSink.open()` 复用建表与补列逻辑 |
 | `run(dry_run)` | 汇总上述步骤并返回摘要（app 缺失键、各任务缺失键、数据库状态） |
 
 `bootstrap.prepare()` 在初始化目录后立刻调用 `upgrade.run()`，因此**所有 CLI 命令与面板启动前都会自动执行一次**；`python cli.py upgrade [--dry-run]` 可单独检查。升级幂等，只补缺失键、不删用户数据。
 
+## 3.3 任务模型与调度（v0.5.0）
+
+- **任务 ID**：`app/utils/snowflake.py`（41 位毫秒 + 10 位 worker + 12 位序列），进程内互斥、时钟回拨钳制、worker 持久化到 `data/config/worker.id`；新建任务留空 ID 即自动生成。
+- **执行计划列表** `schedules[]`：每项 `{id, name, enabled, action, cron, timezone, mode, read_data_subset, prune, verify_paths}`；动作包括备份、全量备份、仓库校验、恢复演练、保留清理。
+- **保留策略列表** `retention.rules[]`：每项自带 keep_* 规则，并可绑定多个 `{cron, timezone}` 定时任务；`run_after_backup` 控制备份后自动执行。
+- **调度键**：`plan:<task_id>:<plan_id>` 与 `retention:<task_id>:<rule_id>:<index>`；`scheduler_service.sync()` 按键比对增删与 reschedule，`next_runs()` 返回计划/策略粒度的下次执行时间。
+- **告警**：`alert_service` 只读取全局 `app_config.alerts` 与设置页收件人，不再读取任务内 `notify`。
+- **执行详情页**：`/runs/<id>`（页面 + `GET /api/runs/<id>`）展示状态、退出码、进度、关联快照、明细 JSON，并提供该运行的日志入口 `/logs?run_id=`。
+
 ## 4. 请求处理链路（以"立即备份"为例）
 
 1. `POST /api/tasks/<id>/backup` → 鉴权 → 参数校验。
 2. `backup_service.start(task_id, trigger="manual")`：拿锁 → 建 `runs` 记录（`queued`）→ 提交线程池 → 立刻返回 `run_id`。
-3. 前端进入任务详情页，`GET /api/runs/<run_id>` 每 2 秒轮询，渲染进度条。
-4. 线程内：探测仓库 → 必要时 init → `restic backup` 流式解析 → 更新 `runs` 进度字段（每 1 秒节流写库）→ 结束更新最终状态。
-5. 成功后 `retention_service` 异步执行 forget，独立 `runs` 记录。
+3. 前端进入任务详情页或执行详情页 `/runs/<id>`，`GET /api/runs/<run_id>` 每 2 秒轮询，渲染进度条。
+4. 线程内：探测仓库 → 必要时 init → `restic backup` 流式解析 → 更新 `runs` 进度字段（每 1 秒节流写库）→ 刷新快照缓存 → 结束更新最终状态。
+5. 成功后按各保留策略的 `run_after_backup` 异步执行 forget，独立 `runs` 记录。
 6. `alert_service.evaluate(run)`：失败/磁盘满 → 入 `alert_outbox` → 邮件线程发送 → 记录结果。
 
 ## 5. 状态机

@@ -2,7 +2,7 @@
 
 restic 引擎 + Python 编排 + Flask 管理面板。增量去重备份、VSS 热备份、定时全量基线、保留策略、校验与恢复演练、失败邮件告警、MCSM 风格可视化面板。
 
-**当前版本：v0.4.0（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
+**当前版本：v0.5.0（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
 
 ## 快速导航
 
@@ -30,9 +30,12 @@ python cli.py serve     # http://127.0.0.1:8000  登录只需密码：admin1324
 
 - 面板为**白色 + 深灰**设计语言：白色内容区 + 深灰侧栏，MCSM 风格卡片与居中弹窗；登录页只需输入管理员密码；
 - 任务配置唯一真实源：`data/config/tasks/*.yaml`，热重载生效；
-- 每个任务可**单独选择增量或全量备份**（`backup.mode`），计划触发与「立即备份」都按任务配置执行；
-- 计划支持每天/每周/每月、**每天多个时间**、**每 N 小时**、**每 N 分钟**与自定义 cron，双向回显；
+- 任务 ID 由**雪花算法**自动生成（`app/utils/snowflake.py`，41+10+12 位，进程内单调、worker 落盘），创建后不可修改；
+- 每个任务有**执行计划列表**：可自由添加多条计划，各自配置动作（备份 / 全量备份 / 仓库校验 / 恢复演练 / 保留清理）、cron、时区与参数；
+- 保留策略同样是列表：每条策略独立配置 keep_* 规则，并可绑定**多个定时任务**或仅在备份成功后执行；
+- 告警（收件人、最低级别、成功通知、冷却）统一在**设置页**配置，任务里不再单独设置；
 - 统一备份位置：全局设一个 `backup_root`，新建任务默认把仓库放在 `<backup_root>/<任务ID>`，任务也可自定义目录；
+- 每次运行都有独立的**执行详情页**（`/runs/<id>`）：状态、退出码、进度、快照、明细 JSON 与该运行日志入口；
 - 元数据 SQLite（`data/db`），结构化日志 DuckDB（`data/logs`），仓库密码默认 `data/passwords`，临时与导出在 `data/temp`、`data/exports`；
 - 日志面板走 **SSE 实时推送**（首帧 100 条，滚到顶部向上加载更早），任务/快照/运行记录统一分段加载；
 - 调度由面板主进程内的 APScheduler 承担（不另起进程、不用 Windows 计划任务），守护进程用 NSSM 保证存活；
@@ -49,8 +52,8 @@ app/
 ├── observability/  # 统一日志：级别/时间/格式/上下文/落点(控制台·文件·DuckDB)/管理器/Logger
 ├── storage/    # config_store(YAML) / sqlite(dao) / log_store(日志门面)
 ├── security/   # 单密码认证、Fernet 加密、路径防护
-├── utils/      # 时间、字节、cron、任务锁
-└── upgrade.py  # 自动升级：补配置缺省键、迁移数据库（cli.py 每个命令运行前执行）
+├── utils/      # 时间、字节、cron、任务锁、雪花 ID（snowflake.py）
+└── upgrade.py  # 自动升级：补配置缺省键、迁移旧任务结构、迁移数据库（cli.py 每个命令运行前执行）
 cli.py          # serve / run-task / check / forget / restore / reload / upgrade / reset-password
 update.py       # 一键更新：下载最新源码合并覆盖（data/ 强保护）+ 清理过时文件
 ```

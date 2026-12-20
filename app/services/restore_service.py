@@ -203,12 +203,7 @@ class RestoreService:
                 try:
                     task = self.services.task_service.get(task_id)
                 except Exception:  # noqa: BLE001
-                    task = {
-                        "id": task_id,
-                        "name": task_id,
-                        "repository_effective": "-",
-                        "notify": {"enabled": True, "min_level": "error", "extra_recipients": []},
-                    }
+                    task = {"id": task_id, "name": task_id, "repository_effective": "-"}
             self.services.alert_service.evaluate_run(run, task)
 
 
