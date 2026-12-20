@@ -1,4 +1,4 @@
-/** 日志展示模块：级别元数据、行渲染与统计条。 */
+/** 日志展示模块：级别元数据、单行渲染与统计条。 */
 
 import { escapeHtml, fmtTime } from "./format.js";
 
@@ -23,20 +23,20 @@ export function renderFacets(facets = {}) {
   ).join("");
 }
 
-export function renderRows(rows) {
-  if (!rows.length) return '<p class="dim">没有匹配的日志</p>';
-  const body = rows
-    .map(
-      (row) => `<tr>
-        <td class="mono">${escapeHtml(fmtTime(row.ts))}</td>
-        <td>${levelChip(row.level)}</td>
-        <td class="mono">${escapeHtml(row.module || "-")}</td>
-        <td class="mono">${escapeHtml(row.task_id || "-")}</td>
-        <td class="mono">${row.run_id ? `#${row.run_id}` : "-"}</td>
-        <td class="mono">${escapeHtml(row.event || "-")}</td>
-        <td>${escapeHtml(row.message || "")}</td>
-      </tr>`
-    )
-    .join("");
-  return `<table class="data"><thead><tr><th>时间</th><th>级别</th><th>模块</th><th>任务</th><th>运行</th><th>事件</th><th>内容</th></tr></thead><tbody>${body}</tbody></table>`;
+/** 控制台单行：时间 · 级别 · 模块 · 任务/运行 · 事件 · 内容。 */
+export function renderLine(row) {
+  const level = String(row.level || "").toUpperCase();
+  const run = row.run_id ? `#${row.run_id}` : "";
+  return `<div class="log-line log-${escapeHtml(level.toLowerCase() || "info")}">
+    <span class="log-ts">${escapeHtml(fmtTime(row.ts))}</span>
+    <span class="log-level">${escapeHtml(level || "-")}</span>
+    <span class="log-module">${escapeHtml(row.module || "-")}</span>
+    <span class="log-task">${escapeHtml(row.task_id || "-")}${run}</span>
+    <span class="log-event">${escapeHtml(row.event || "-")}</span>
+    <span class="log-msg">${escapeHtml(row.message || "")}</span>
+  </div>`;
+}
+
+export function renderLines(rows) {
+  return rows.map(renderLine).join("");
 }

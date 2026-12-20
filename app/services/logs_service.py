@@ -51,12 +51,16 @@ class LogsService:
 
         from_raw = args.get("from") or args.get("from_ts")
         to_raw = args.get("to") or args.get("to_ts")
+        before_raw = args.get("before") or args.get("before_ts")
         from_ts = normalize_ts(from_raw)
         to_ts = normalize_ts(to_raw)
+        before_ts = normalize_ts(before_raw)
         if from_raw and from_ts is None:
             raise LogsError("开始时间格式不正确（例：2026-12-20T20:00）", "from")
         if to_raw and to_ts is None:
             raise LogsError("结束时间格式不正确（例：2026-12-20T21:00）", "to")
+        if before_raw and before_ts is None:
+            raise LogsError("before 时间格式不正确（例：2026-12-20T20:00）", "before")
         if from_ts and to_ts and from_ts > to_ts:
             raise LogsError("开始时间不能晚于结束时间", "from")
 
@@ -68,6 +72,7 @@ class LogsService:
             "keyword": self._text(args, "q", max_len=200),
             "from_ts": from_ts,
             "to_ts": to_ts,
+            "before_ts": before_ts,
         }
 
     @staticmethod
@@ -106,6 +111,15 @@ class LogsService:
     def tail(self, args: Any, limit: int = 200) -> list[dict]:
         filters = self.filters(args)
         return list(reversed(self.services.log_store.query(limit=limit, **filters)))
+
+    def older(self, args: Any, limit: int = DEFAULT_PAGE_SIZE) -> dict:
+        """向上分段加载：返回早于 `before` 的一页日志（时间倒序）。"""
+        filters = self.filters(args)
+        if filters.get("before_ts") is None:
+            raise LogsError("向上加载需要 before 时间参数", "before")
+        size = min(MAX_PAGE_SIZE, max(1, int(limit)))
+        rows = self.services.log_store.query(limit=size, **filters)
+        return {"rows": rows, "has_more": len(rows) >= size}
 
     def export(self, args: Any) -> dict:
         filters = self.filters(args)

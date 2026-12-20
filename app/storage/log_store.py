@@ -16,7 +16,7 @@ from app import settings
 from app.observability import LogLevel, configure, get_logger, get_manager, shutdown
 from app.observability.sinks import DuckDBSink
 
-FILTER_KEYS = ("level", "task_id", "run_id", "event", "keyword", "from_ts", "to_ts")
+FILTER_KEYS = ("level", "task_id", "run_id", "event", "keyword", "from_ts", "to_ts", "before_ts")
 
 
 class LogStore:

@@ -2,7 +2,7 @@
   <div class="page-head">
     <div>
       <h1>恢复</h1>
-      <p class="dim">恢复必须显式指定目标目录；留空则恢复到 data/temp 下的临时目录</p>
+      <p class="dim">恢复必须显式指定目标目录；留空则恢复到 data/temp 下的临时目录。默认把快照拍平到目标目录（不再出现 C/Users 这类前缀）</p>
     </div>
   </div>
 
@@ -41,6 +41,13 @@
             <select class="input" id="restore-cleanup">
               <option value="false">保留恢复结果</option>
               <option value="true">校验后删除临时目录</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>目录结构</span>
+            <select class="input" id="restore-flatten">
+              <option value="true">拍平（推荐，剥离 C:/Users 等源路径前缀）</option>
+              <option value="false">保留 restic 原始结构</option>
             </select>
           </label>
         </div>

@@ -70,14 +70,14 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/tasks` | 任务列表（含最近一次运行与下次执行时间） |
+| GET | `/api/tasks` | 任务列表（含最近一次运行与下次执行时间）；可选 `page/page_size` 分段，省略时返回全量 |
 | GET | `/api/tasks/<id>` | 任务详情 + 配置原文 |
 | POST | `/api/tasks` | 新建任务（创建 YAML + 自动生成密码文件 + 索引） |
 | PUT | `/api/tasks/<id>` | 全量更新（校验通过后原子写回，id 不可改） |
 | PATCH | `/api/tasks/<id>/enabled` | body `{enabled: bool}` |
 | DELETE | `/api/tasks/<id>` | 删除任务配置（保留仓库，需 `?confirm=<id>`） |
-| POST | `/api/tasks/<id>/backup` | 立即备份，返回 `{run_id}` |
-| POST | `/api/tasks/<id>/full-backup` | 立即打全量基线，返回 `{run_id}` |
+| POST | `/api/tasks/<id>/backup` | 立即备份，按任务 `backup.mode` 决定增量/全量，返回 `{run_id}` |
+| POST | `/api/tasks/<id>/full-backup` | 强制立即打全量基线（忽略 `backup.mode`），返回 `{run_id}` |
 | POST | `/api/tasks/<id>/forget` | 立即执行保留策略，返回 `{run_id}` |
 | POST | `/api/tasks/validate` | 仅校验配置并返回解析后的实际仓库/密码路径，不写盘 |
 | POST | `/api/tasks/<id>/repo/init` | 手动初始化仓库 |
@@ -96,6 +96,7 @@
   "source_paths": ["D:/inetpub/wwwroot"],
   "exclude_patterns": ["*/node_modules"],
   "tags": ["prod"],
+  "backup": { "mode": "incremental" },
   "schedule": { "cron": "0 3 * * *", "timezone": "Asia/Shanghai" },
   "full_backup": { "enabled": true, "cron": "0 4 * * 0" },
   "retention": { "keep_daily": 7, "keep_weekly": 4, "keep_monthly": 6, "keep_tag_full": true, "auto_prune": true },
@@ -134,6 +135,8 @@
 | POST | `/api/runs/<run_id>/cancel` | 请求取消（发送终止信号并标记 canceled） |
 | GET | `/api/runs/active` | 当前运行中/排队中的运行 |
 | GET | `/api/logs` | 统一日志查询：`level, task_id, run_id, event, q, from, to` + `page/page_size`（上限 500） |
+| GET | `/api/logs/older` | 向上分段加载：`before=<YYYY-MM-DDTHH:MM:SS>` + 同样过滤条件；返回时间倒序一页，`meta.has_more` 表示还有更早日志 |
+| GET | `/api/logs/stream` | **SSE 实时流**：首帧 `event: backlog`（最近 100 条 + 总数 + 级别统计 + `db_error`），随后 `event: log` 逐条推送；15 秒心跳 `: ping`；支持同样的过滤参数 |
 | GET | `/api/logs/export` | 按同样过滤条件导出 CSV，落 `data/exports/` 并返回下载地址 |
 | GET | `/api/logs/tail?run_id=` | 最近 200 行（时间正序），用于详情页流式尾随 |
 
@@ -144,6 +147,8 @@
 - 响应 `meta`：`{page, page_size, total, facets: {DEBUG, INFO, WARN, ERROR}, db_error, dropped}`；
   `db_error` 非空表示 DuckDB 落点异常（面板会提示原因），`dropped` 为队列溢出丢弃条数；
 - 每行日志：`{ts: "YYYY-MM-DD HH:MM:SS", level, module, task_id, run_id, event, message, extra}`。
+- SSE 事件格式：`event: backlog` 的 `data` 为 `{rows: [...], total, facets, db_error}`；`event: log` 的 `data` 为单行日志对象。
+  浏览器 `EventSource` 同源自动携带会话 Cookie，未登录返回 `401`；响应头含 `Cache-Control: no-cache` 与 `X-Accel-Buffering: no`，便于反向代理下不缓冲。
 
 运行记录对象：
 
@@ -176,7 +181,7 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/tasks/<id>/snapshots` | 列表（合并 restic 实际结果，刷新缓存） |
+| GET | `/api/tasks/<id>/snapshots` | 列表（合并 restic 实际结果，刷新缓存）；可选 `page/page_size` 分段 |
 | GET | `/api/tasks/<id>/snapshots/<snapshot_id>` | 快照详情（路径、标签、统计） |
 | GET | `/api/tasks/<id>/snapshots/<snapshot_id>/ls?path=` | 浏览快照内目录（`restic ls --json`） |
 | POST | `/api/tasks/<id>/snapshots/<snapshot_id>/restore` | 恢复，见下 |
@@ -191,6 +196,7 @@
   "target_dir": "D:/restore/prod-web-20261220",
   "include_paths": [],
   "overwrite": "always",
+  "strip_components": true,
   "confirm_task_id": "prod-web",
   "cleanup_after": false
 }
@@ -201,6 +207,7 @@
 - `target_dir` 为盘符根、与源目录重叠、位于仓库内 → `422`。
 - `confirm_task_id` 必须与任务 `id` 完全一致，否则 `403`。
 - `overwrite` 仅允许 `always | never`；`never` 时目标已有内容直接拒绝。
+- `strip_components` 默认 `true`：先恢复到 `data/temp/restore-stage-*`，再按快照 `paths` 剥离 `C:/Users/...` 等前缀合并进 `target_dir`；传 `false` 保留 restic 原始目录结构。
 
 ---
 

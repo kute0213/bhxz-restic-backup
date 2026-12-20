@@ -32,8 +32,17 @@ def restore(task_id: str):
         include_paths=[str(item) for item in include_paths],
         overwrite=str(data.get("overwrite") or "always"),
         cleanup_after=bool(data.get("cleanup_after")),
+        strip_components=bool(data.get("strip_components", True)),
     )
-    audit("task.restore", task_id, {"snapshot": snapshot_id, "target": result["target_dir"]})
+    audit(
+        "task.restore",
+        task_id,
+        {
+            "snapshot": snapshot_id,
+            "target": result["target_dir"],
+            "strip_components": bool(data.get("strip_components", True)),
+        },
+    )
     return ok(result)
 
 

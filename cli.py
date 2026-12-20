@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""命令行入口：serve / run-task / check / restore / forget / reload / reset-password。"""
+"""命令行入口：serve / run-task / check / restore / forget / reload / upgrade / reset-password。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import os
 import sys
 import time
 
-from app import bootstrap, settings
+from app import bootstrap, settings, upgrade
 from app.storage import dao
 
 
@@ -68,7 +68,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
 def cmd_run_task(args: argparse.Namespace) -> int:
     services = build_offline_services()
     try:
-        run_id = services.backup_service.start(args.task_id, trigger="cli", full=args.full)
+        run_id = services.backup_service.start(args.task_id, trigger="cli", full=True if args.full else None)
         run = wait_run(services, run_id)
         print(
             f"结果: {run.get('status')} 快照={run.get('snapshot_id') or '-'} "
@@ -105,13 +105,37 @@ def cmd_restore(args: argparse.Namespace) -> int:
     services = build_offline_services()
     try:
         result = services.restore_service.start(
-            args.task_id, args.snapshot, target_dir=args.target or None, cleanup_after=args.cleanup
+            args.task_id,
+            args.snapshot,
+            target_dir=args.target or None,
+            cleanup_after=args.cleanup,
+            strip_components=not args.keep_structure,
         )
         run = wait_run(services, result["run_id"])
         print(f"恢复结果: {run.get('status')} → {result['target_dir']}")
         return 0 if run.get("status") == "success" else 1
     finally:
         services.shutdown()
+
+
+def cmd_upgrade(args: argparse.Namespace) -> int:
+    summary = upgrade.run(dry_run=args.dry_run)
+    prefix = "[预演] " if args.dry_run else ""
+    print(f"{prefix}配置结构版本：{summary['config_version']}")
+    if summary["app_config"]:
+        print(f"{prefix}app.yaml 补键：{', '.join(summary['app_config'])}")
+    if summary["tasks"]:
+        for task_id, keys in summary["tasks"].items():
+            print(f"{prefix}任务 {task_id} 补键：{', '.join(keys)}")
+    database = summary["database"]
+    print(
+        f"{prefix}数据库：SQLite={'就绪' if database['sqlite'] else '待初始化'} "
+        f"DuckDB={'就绪' if database['duckdb'] else '待初始化'}"
+        + (f" 错误：{database['error']}" if database.get("error") else "")
+    )
+    if not summary["changed"]:
+        print(f"{prefix}配置已是最新，无需变更")
+    return 0
 
 
 def cmd_reload(_args: argparse.Namespace) -> int:
@@ -176,7 +200,16 @@ def main(argv: list[str] | None = None) -> int:
     restore.add_argument("snapshot", nargs="?", default="latest")
     restore.add_argument("target", nargs="?", default=None)
     restore.add_argument("--cleanup", action="store_true", help="校验后删除临时目录")
+    restore.add_argument(
+        "--keep-structure",
+        action="store_true",
+        help="保留 restic 原始目录结构（默认剥离 C:/Users 等源路径前缀）",
+    )
     restore.set_defaults(func=cmd_restore)
+
+    upgrade_cmd = sub.add_parser("upgrade", help="检查并补齐配置文件、数据库结构（幂等）")
+    upgrade_cmd.add_argument("--dry-run", action="store_true", help="只检查不写入")
+    upgrade_cmd.set_defaults(func=cmd_upgrade)
 
     reload_cmd = sub.add_parser("reload", help="强制热重载任务配置")
     reload_cmd.set_defaults(func=cmd_reload)
@@ -187,6 +220,14 @@ def main(argv: list[str] | None = None) -> int:
 
     args = parser.parse_args(argv)
     print(f"数据目录：{settings.DATA_DIR}")
+    if args.command != "upgrade":
+        # 所有命令运行前统一执行自动升级（幂等，只补缺失键）
+        summary = upgrade.run()
+        if summary["changed"]:
+            print(
+                f"自动升级：app.yaml 补 {len(summary['app_config'])} 个键，"
+                f"{len(summary['tasks'])} 个任务配置已补齐默认值"
+            )
     return int(args.func(args) or 0)
 
 

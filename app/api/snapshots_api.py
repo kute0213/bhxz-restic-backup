@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from flask import Blueprint, request
 
-from app.api.common import ApiError, login_required, ok, services
+from app.api.common import ApiError, login_required, ok, pagination, services
 from app.api.serialize import snapshot_dict
 from app.core import repository
 from app.storage import dao
@@ -17,8 +17,16 @@ bp = Blueprint("snapshots_api", __name__, url_prefix="/api/tasks")
 def list_snapshots(task_id: str):
     svc = services()
     svc.task_service.get(task_id)
-    rows = dao.list_snapshots(task_id)
-    return ok([snapshot_dict(row) for row in rows])
+    page, page_size = pagination(default_size=50)
+    paged = bool(request.args.get("page") or request.args.get("page_size"))
+    total = dao.count_snapshots(task_id)
+    rows = dao.list_snapshots(
+        task_id, limit=page_size if paged else None, offset=(page - 1) * page_size
+    )
+    return ok(
+        [snapshot_dict(row) for row in rows],
+        {"total": total if paged else len(rows), "page": page, "page_size": page_size},
+    )
 
 
 @bp.post("/<task_id>/snapshots/refresh")

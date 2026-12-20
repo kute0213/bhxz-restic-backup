@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from flask import Blueprint, request
 
-from app.api.common import ApiError, audit, body, login_required, ok, services
+from app.api.common import ApiError, audit, body, login_required, ok, pagination, services
 from app.api.serialize import task_dict
 from app.core import repository
 from app.storage import dao
@@ -16,8 +16,21 @@ bp = Blueprint("tasks_api", __name__, url_prefix="/api/tasks")
 @login_required
 def list_tasks():
     svc = services()
-    items = [task_dict(task, svc) for task in svc.task_service.list_tasks()]
-    return ok(items, {"total": len(items), "config_errors": svc.task_service.errors})
+    all_tasks = svc.task_service.list_tasks()
+    total = len(all_tasks)
+    page, page_size = pagination(default_size=20)
+    paged = bool(request.args.get("page") or request.args.get("page_size"))
+    selected = all_tasks[(page - 1) * page_size : page * page_size] if paged else all_tasks
+    items = [task_dict(task, svc) for task in selected]
+    return ok(
+        items,
+        {
+            "total": total,
+            "page": page,
+            "page_size": page_size,
+            "config_errors": svc.task_service.errors,
+        },
+    )
 
 
 @bp.post("")
@@ -83,7 +96,7 @@ def delete_task(task_id: str):
 @login_required
 def run_backup(task_id: str):
     svc = services()
-    run_id = svc.backup_service.start(task_id, trigger="manual", full=False)
+    run_id = svc.backup_service.start(task_id, trigger="manual", full=None)
     audit("task.backup", task_id, {"run_id": run_id})
     return ok({"run_id": run_id, "task_id": task_id})
 

@@ -76,6 +76,14 @@
     <section class="card">
       <header class="card-head"><h2>备份参数</h2></header>
       <div class="card-body form-body">
+        <label class="field">
+          <span>备份模式（本任务独立配置）</span>
+          <select class="input" id="f-backup-mode">
+            <option value="incremental">增量备份（默认，只上传变化数据）</option>
+            <option value="full">每次全量（快照带 tag=full，受保留策略保底）</option>
+          </select>
+          <small class="dim">选择全量后，计划触发与「立即备份」都会打全量基线快照</small>
+        </label>
         <div class="field-row">
           <label class="field">
             <span>快照主机标识（--host）</span>
@@ -125,6 +133,9 @@
         <div class="sched" data-sched="schedule">
           <select class="input" data-role="mode">
             <option value="daily">每天</option>
+            <option value="daily_times">每天多个时间</option>
+            <option value="hourly">每 N 小时</option>
+            <option value="minutely">每 N 分钟</option>
             <option value="weekly">每周</option>
             <option value="monthly">每月</option>
             <option value="custom">自定义 cron</option>
@@ -140,6 +151,8 @@
           </select>
           <input class="input" type="number" min="1" max="28" value="1" data-role="day" title="每月第几天">
           <input class="input" type="time" value="03:00" data-role="time">
+          <input class="input mono" data-role="times" placeholder="03:00,15:00" title="每天多个时间，逗号分隔（分钟需一致）">
+          <input class="input" type="number" min="1" max="23" value="6" data-role="interval" title="每 N 小时 / 每 N 分钟">
           <input class="input mono" data-role="cron" placeholder="0 3 * * *" title="cron：分 时 日 月 周">
         </div>
         <p class="dim" data-role="desc" id="sched-desc">每天 03:00</p>
@@ -152,6 +165,9 @@
         <div class="sched" data-sched="full" data-default="0 4 * * 0">
           <select class="input" data-role="mode">
             <option value="daily">每天</option>
+            <option value="daily_times">每天多个时间</option>
+            <option value="hourly">每 N 小时</option>
+            <option value="minutely">每 N 分钟</option>
             <option value="weekly" selected>每周</option>
             <option value="monthly">每月</option>
             <option value="custom">自定义 cron</option>
@@ -167,6 +183,8 @@
           </select>
           <input class="input" type="number" min="1" max="28" value="1" data-role="day" title="每月第几天">
           <input class="input" type="time" value="04:00" data-role="time">
+          <input class="input mono" data-role="times" placeholder="04:00,16:00" title="每天多个时间，逗号分隔（分钟需一致）">
+          <input class="input" type="number" min="1" max="23" value="6" data-role="interval" title="每 N 小时 / 每 N 分钟">
           <input class="input mono" data-role="cron" placeholder="0 4 * * 0">
         </div>
       </div>
@@ -209,6 +227,9 @@
         <div class="sched" data-sched="verify" data-default="0 5 * * 6">
           <select class="input" data-role="mode">
             <option value="daily">每天</option>
+            <option value="daily_times">每天多个时间</option>
+            <option value="hourly">每 N 小时</option>
+            <option value="minutely">每 N 分钟</option>
             <option value="weekly" selected>每周</option>
             <option value="monthly">每月</option>
             <option value="custom">自定义 cron</option>
@@ -224,6 +245,8 @@
           </select>
           <input class="input" type="number" min="1" max="28" value="1" data-role="day" title="每月第几天">
           <input class="input" type="time" value="05:00" data-role="time">
+          <input class="input mono" data-role="times" placeholder="05:00,17:00" title="每天多个时间，逗号分隔（分钟需一致）">
+          <input class="input" type="number" min="1" max="23" value="6" data-role="interval" title="每 N 小时 / 每 N 分钟">
           <input class="input mono" data-role="cron" placeholder="0 5 * * 6">
         </div>
         <p class="dim">restic check 计划（结构校验，抽样比例见下）</p>
@@ -235,6 +258,9 @@
         <div class="sched" data-sched="restoretest" data-default="0 6 1 * *">
           <select class="input" data-role="mode">
             <option value="daily">每天</option>
+            <option value="daily_times">每天多个时间</option>
+            <option value="hourly">每 N 小时</option>
+            <option value="minutely">每 N 分钟</option>
             <option value="weekly">每周</option>
             <option value="monthly" selected>每月</option>
             <option value="custom">自定义 cron</option>
@@ -250,6 +276,8 @@
           </select>
           <input class="input" type="number" min="1" max="28" value="1" data-role="day" title="每月第几天">
           <input class="input" type="time" value="06:00" data-role="time">
+          <input class="input mono" data-role="times" placeholder="06:00,18:00" title="每天多个时间，逗号分隔（分钟需一致）">
+          <input class="input" type="number" min="1" max="23" value="6" data-role="interval" title="每 N 小时 / 每 N 分钟">
           <input class="input mono" data-role="cron" placeholder="0 6 1 * *">
         </div>
         <div class="field-row">

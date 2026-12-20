@@ -69,7 +69,7 @@ class SchedulerService:
             desired[f"backup:{task_id}"] = (
                 task["schedule"]["cron"],
                 self._trigger_backup,
-                (task_id, False),
+                (task_id, (task.get("backup") or {}).get("mode") == "full"),
                 timezone,
             )
             if task["full_backup"]["enabled"]:

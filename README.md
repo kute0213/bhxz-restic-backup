@@ -2,7 +2,7 @@
 
 restic 引擎 + Python 编排 + Flask 管理面板。增量去重备份、VSS 热备份、定时全量基线、保留策略、校验与恢复演练、失败邮件告警、MCSM 风格可视化面板。
 
-**当前版本：v0.3.1（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
+**当前版本：v0.4.0（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
 
 ## 快速导航
 
@@ -30,8 +30,11 @@ python cli.py serve     # http://127.0.0.1:8000  登录只需密码：admin1324
 
 - 面板为**白色 + 深灰**设计语言：白色内容区 + 深灰侧栏，MCSM 风格卡片与居中弹窗；登录页只需输入管理员密码；
 - 任务配置唯一真实源：`data/config/tasks/*.yaml`，热重载生效；
+- 每个任务可**单独选择增量或全量备份**（`backup.mode`），计划触发与「立即备份」都按任务配置执行；
+- 计划支持每天/每周/每月、**每天多个时间**、**每 N 小时**、**每 N 分钟**与自定义 cron，双向回显；
 - 统一备份位置：全局设一个 `backup_root`，新建任务默认把仓库放在 `<backup_root>/<任务ID>`，任务也可自定义目录；
 - 元数据 SQLite（`data/db`），结构化日志 DuckDB（`data/logs`），仓库密码默认 `data/passwords`，临时与导出在 `data/temp`、`data/exports`；
+- 日志面板走 **SSE 实时推送**（首帧 100 条，滚到顶部向上加载更早），任务/快照/运行记录统一分段加载；
 - 调度由面板主进程内的 APScheduler 承担（不另起进程、不用 Windows 计划任务），守护进程用 NSSM 保证存活；
 - 备份链路对源目录只读，验收阶段用 SHA256 清单证明零改动。
 
@@ -46,8 +49,9 @@ app/
 ├── observability/  # 统一日志：级别/时间/格式/上下文/落点(控制台·文件·DuckDB)/管理器/Logger
 ├── storage/    # config_store(YAML) / sqlite(dao) / log_store(日志门面)
 ├── security/   # 单密码认证、Fernet 加密、路径防护
-└── utils/      # 时间、字节、cron、任务锁
-cli.py          # serve / run-task / check / forget / restore / reload / reset-password
+├── utils/      # 时间、字节、cron、任务锁
+└── upgrade.py  # 自动升级：补配置缺省键、迁移数据库（cli.py 每个命令运行前执行）
+cli.py          # serve / run-task / check / forget / restore / reload / upgrade / reset-password
 update.py       # 一键更新：下载最新源码合并覆盖（data/ 强保护）+ 清理过时文件
 ```
 
@@ -57,12 +61,16 @@ update.py       # 一键更新：下载最新源码合并覆盖（data/ 强保�
 
 ```powershell
 python cli.py serve                    # 启动面板 + 主进程内调度
-python cli.py run-task prod-web        # 手动触发一次备份（排障用）
+python cli.py run-task prod-web        # 手动触发一次备份（按任务 backup.mode；加 --full 强制全量）
 python cli.py check prod-web --subset 5%
-python cli.py restore prod-web latest D:\restore\prod-web
+python cli.py restore prod-web latest D:\restore\prod-web          # 默认拍平目录
+python cli.py restore prod-web latest D:\restore\prod-web --keep-structure  # 保留 restic 原结构
 python cli.py forget prod-web          # 手动执行保留策略
+python cli.py upgrade --dry-run        # 检查配置/数据库是否需要补键与迁移
 python cli.py reset-password           # 本地重置管理员密码
 ```
+
+> 所有命令在运行前都会自动执行一次 `upgrade`（幂等，只补缺失键），见 [配置规范 §6](docs/CONFIG.md)。
 
 ## 更新
 
@@ -71,6 +79,7 @@ python cli.py reset-password           # 本地重置管理员密码
 ```powershell
 python update.py --dry-run     # 预演：只打印将覆盖 / 将删除的文件
 python update.py               # 正式更新
+python cli.py upgrade          # 自动补齐配置缺省键并迁移数据库（幂等，重启也会自动执行）
 nssm restart ResticBackup      # 重启面板进程使新代码生效
 ```
 

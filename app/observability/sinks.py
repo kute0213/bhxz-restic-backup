@@ -209,6 +209,9 @@ class DuckDBSink(Sink):
         if filters.get("to_ts"):
             clauses.append("ts <= ?")
             params.append(filters["to_ts"])
+        if filters.get("before_ts"):
+            clauses.append("ts < ?")
+            params.append(filters["before_ts"])
         return (f"WHERE {' AND '.join(clauses)}" if clauses else ""), params
 
     def query(self, filters: dict | None = None, limit: int = 100, offset: int = 0) -> list[dict]:

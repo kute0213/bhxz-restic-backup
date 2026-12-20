@@ -70,7 +70,7 @@
 | `formatters.py` | `TextFormatter`（控制台/NSSM）与 `JsonFormatter`（文件采集） |
 | `context.py` | 不可变 `LogContext`，`Logger.bind()` 派生带 task_id/run_id 的子记录 |
 | `sinks.py` | `Sink` 基类 + `ConsoleSink` / `FileSink`（2MB 轮转）/ `DuckDBSink`（建表、写入、查询、统计、导出、清理） |
-| `manager.py` | `LoggingManager`：级别过滤、队列、后台写线程、批量分发、`flush/stop`；全局 `configure/get_manager/shutdown` |
+| `manager.py` | `LoggingManager`：级别过滤、队列、后台写线程、批量分发、`flush/stop`；`subscribe/unsubscribe` 供 SSE 实时推送；全局 `configure/get_manager/shutdown` |
 | `logger.py` | `Logger` 门面：`debug/info/warn/error`，`get_logger(module)` |
 
 约定：
@@ -78,7 +78,20 @@
 - 业务代码写日志**只允许**调用 `get_logger(...)` 或既有的 `services.log_store`（门面会转发到同一模块），禁止自行 `print`、自行取时间或用字符串拼级别；
 - `app/storage/log_store.py` 只做签名兼容与查询转发，真正的格式化、级别、时间、落点全部在 `app/observability`；
 - 查询语义（级别合法值、时间解析、分页上限、统计）在 `app/services/logs_service.py`，接口层只做路由；
-- DuckDB 打不开时降级为 Console/File 落点，面板会通过 `meta.db_error` 明确提示原因，而不是显示空白。
+- DuckDB 打不开时降级为 Console/File 落点，面板会通过 `meta.db_error` 明确提示原因，而不是显示空白；
+- 实时推送：`LoggingManager._dispatch()` 在写落点后把同一批 `LogRecord.to_dict()` 推给所有订阅队列；`GET /api/logs/stream` 用 Flask `stream_with_context` 输出 SSE，首帧 `backlog` 为最近 100 条，随后逐条 `log`，15 秒心跳，生成器退出时自动退订；
+- 向上分段加载：DuckDB 查询支持 `before_ts`（`ts < ?`），接口 `GET /api/logs/older` 按当前首条时间取更早一页，前端插入顶部并按高度差回填滚动位置。
+
+## 3.2 配置与数据库自动升级（`app/upgrade.py`）
+
+| 函数 | 职责 |
+|---|---|
+| `ensure_app_config()` | 递归对比 `default_app_config()` 补缺失键，并同步 config `version` |
+| `ensure_task_configs()` | 递归对比 `DEFAULT_TASK` 为每个任务补键，原子写回，不覆盖已有值 |
+| `ensure_database()` | 执行 SQLite 建表/迁移；用 `DuckDBSink.open()` 复用建表与补列逻辑 |
+| `run(dry_run)` | 汇总上述步骤并返回摘要（app 缺失键、各任务缺失键、数据库状态） |
+
+`bootstrap.prepare()` 在初始化目录后立刻调用 `upgrade.run()`，因此**所有 CLI 命令与面板启动前都会自动执行一次**；`python cli.py upgrade [--dry-run]` 可单独检查。升级幂等，只补缺失键、不删用户数据。
 
 ## 4. 请求处理链路（以"立即备份"为例）
 

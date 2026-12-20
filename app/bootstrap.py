@@ -10,20 +10,22 @@ import sys
 import time
 
 from app import settings
+from app import upgrade
 from app.core import runner
 from app.storage import config_store, sqlite, dao
 
 
 def prepare() -> dict:
-    """初始化目录、配置、数据库与默认管理员密码。"""
+    """初始化目录、自动升级配置/数据库、默认管理员密码与残留状态修复。"""
     settings.ensure_dirs()
+    upgrade_summary = upgrade.run()
     config = config_store.ensure_app_config()
     sqlite.init_db()
     from app.security import auth
 
     auth.ensure_admin_password()
     repaired = dao.mark_interrupted()
-    return {"app_config": config, "interrupted_runs": repaired}
+    return {"app_config": config, "interrupted_runs": repaired, "upgrade": upgrade_summary}
 
 
 def is_admin() -> bool:

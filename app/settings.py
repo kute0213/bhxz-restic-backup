@@ -7,7 +7,7 @@ import socket
 from pathlib import Path
 
 APP_NAME = "restic-backup"
-VERSION = "0.3.1"
+VERSION = "0.4.0"
 
 ADMIN_USERNAME = os.environ.get("RB_ADMIN_USERNAME", "admin")
 DEFAULT_ADMIN_PASSWORD = os.environ.get("RB_ADMIN_PASSWORD", "admin1324")
@@ -64,7 +64,7 @@ def ensure_dirs() -> None:
 
 def default_app_config() -> dict:
     return {
-        "version": 1,
+        "version": 2,
         "app": {
             "hostname": socket.gethostname(),
             "timezone": "Asia/Shanghai",

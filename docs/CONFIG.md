@@ -120,6 +120,7 @@ tags: ["prod", "web"]
 host: null                                  # restic --host；留空使用 app.hostname
 
 backup:
+  mode: "incremental"                       # incremental（默认）/ full（每次全量基线）
   compression: "auto"                       # auto / max / off
   one_file_system: false                    # --one-file-system
   exclude_caches: false                     # --exclude-caches
@@ -177,6 +178,7 @@ notify:
 | `exclude_patterns` | list[str] | 是 | 可为空数组；不允许空字符串 |
 | `tags` | list[str] | 是 | 可为空；不允许空格；保留字 `full` 由系统在基线快照时自动追加 |
 | `host` | str \| null | 否 | 覆盖 `restic --host`；留空取 `app.hostname`；不允许空白字符（改主机名后旧快照不在新 host 下，需注意） |
+| `backup.mode` | str | 是 | `incremental`（默认，只上传变化数据）/ `full`（每次打 tag=full 的全量基线）；按任务独立配置，计划触发与「立即备份」都遵循它 |
 | `backup.compression` | str | 是 | `auto` / `max` / `off`，默认 `auto` |
 | `backup.one_file_system` | bool | 是 | 透传 `--one-file-system`，不跨挂载点 |
 | `backup.exclude_caches` | bool | 是 | 透传 `--exclude-caches`，跳过 CACHEDIR.TAG 目录 |
@@ -240,14 +242,19 @@ password_file_effective = task.password_file  or  <passwords_root>/<task.id>.key
 
 ## 4. 计划表达式与界面映射
 
-面板不直接暴露 cron，默认给「每天 HH:MM」「每周 星期X HH:MM」「每月 D 日 HH:MM」三种模式，内部转换为 cron：
+面板不直接暴露 cron，默认给「每天 HH:MM」「每周 星期X HH:MM」「每月 D 日 HH:MM」等模式，内部转换为 cron：
 
-| 界面 | cron |
-|---|---|
-| 每天 03:00 | `0 3 * * *` |
-| 每周日 04:00 | `0 4 * * 0` |
-| 每月 1 日 06:00 | `0 6 1 * *` |
-| 自定义 | 直接填写 5 段 cron，保存前用 `cronutil.validate` 校验 |
+| 界面 | cron | 说明 |
+|---|---|---|
+| 每天 03:00 | `0 3 * * *` | 单次 |
+| 每天 03:00、15:00 | `0 3,15 * * *` | 每天多个时间，分钟需一致 |
+| 每 6 小时（第 00 分） | `0 */6 * * *` | 按小时等间隔 |
+| 每 15 分钟 | `*/15 * * * *` | 按分钟等间隔，最小间隔仍受 5 分钟下限约束 |
+| 每周日 04:00 | `0 4 * * 0` | 按星期 |
+| 每月 1 日 06:00 | `0 6 1 * *` | 按日 |
+| 自定义 | 直接填写 5 段 cron | 保存前用 `cronutil.validate` 校验 |
+
+界面与 cron 双向映射：打开任务时会把已有 cron 解析回对应控件，无法解析的表达式自动落到「自定义」。
 
 ---
 
@@ -268,3 +275,24 @@ retention: {keep_daily: 3, keep_weekly: 1, keep_monthly: 1, keep_tag_full: true,
 verify: {check_cron: "0 5 * * 6", restore_test_cron: "0 6 1 * *", restore_test_cron_enabled: false, read_data_subset: "1%", verify_paths: []}
 notify: {enabled: true, min_level: "error", extra_recipients: []}
 ```
+
+---
+
+## 6. 自动升级（配置文件与数据库）
+
+`app/upgrade.py` 负责配置结构与数据库结构的自动升级，**幂等**且**只补不覆盖**：
+
+| 环节 | 行为 |
+|---|---|
+| 补 config 版本 | `app.yaml` 的 `version` 低于 `CURRENT_CONFIG_VERSION` 时同步 |
+| 补 app.yaml | 递归对比 `default_app_config()`，把缺失的键补上，已有值一律保留 |
+| 补任务 YAML | 递归对比 `DEFAULT_TASK`，为每个任务补齐 `backup.mode`、`retention.*`、`verify.*`、`notify.*` 等缺失键，原子写回 |
+| 数据库 | 执行 SQLite 建表/补列迁移；DuckDB 日志表按需补列 |
+| 目录 | 确保 `data/` 下所有子目录存在 |
+
+执行时机：
+
+- `bootstrap.prepare()` 内调用 → `python cli.py serve`、`run-task`、`check`、`forget`、`restore`、`reload`、`reset-password` **运行前都会自动执行**；
+- 手动检查：`python cli.py upgrade --dry-run`（只报告不写盘）、`python cli.py upgrade`（正式补齐）。
+
+> 升级不会改动 `data/repos`、`data/passwords`、会话密钥等业务数据，也不会删除用户已填写的值。

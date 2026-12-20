@@ -78,11 +78,21 @@
 }
 
 .sched {
-  display: grid;
-  grid-template-columns: 130px 110px 100px 120px 1fr;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--gap-sm);
   align-items: center;
   margin-bottom: var(--gap-sm);
+}
+
+.sched > * {
+  flex: 0 0 auto;
+}
+
+.sched [data-role="cron"],
+.sched [data-role="times"] {
+  flex: 1 1 200px;
+  min-width: 160px;
 }
 
 .sched[data-sched="schedule"] [data-role="weekday"],
@@ -210,6 +220,95 @@
   font-size: 12px;
   margin-top: var(--gap-sm);
   margin-bottom: 0;
+}
+
+/* 日志控制台：白色内容区 + 深灰等宽文字 */
+.head-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+
+.console {
+  height: clamp(320px, 62vh, 760px);
+  overflow-y: auto;
+  padding: 10px 14px;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.65;
+  scrollbar-width: thin;
+}
+
+.log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.log-line {
+  display: grid;
+  grid-template-columns: 142px 58px 96px 136px 180px 1fr;
+  gap: 10px;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+}
+
+.log-line:hover {
+  background: var(--surface-3);
+}
+
+.log-ts {
+  color: var(--text-muted);
+}
+
+.log-level {
+  font-weight: 600;
+  color: var(--text-dim);
+}
+
+.log-module,
+.log-task,
+.log-event {
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-msg {
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.log-error .log-level {
+  color: var(--danger);
+}
+
+.log-warn .log-level {
+  color: var(--warn);
+}
+
+.log-info .log-level {
+  color: var(--info);
+}
+
+.log-debug .log-level {
+  color: var(--text-muted);
+}
+
+@media (max-width: 1100px) {
+  .log-line {
+    grid-template-columns: 132px 54px 1fr;
+  }
+
+  .log-module,
+  .log-task,
+  .log-event {
+    display: none;
+  }
 }
 
 @media (max-width: 720px) {

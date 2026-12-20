@@ -12,6 +12,27 @@
 
 ---
 
+## [0.4.0] - 2026-12-20
+
+### Added
+- **每任务独立选择增量 / 全量备份**：任务新增 `backup.mode`（`incremental` 默认 / `full`），计划触发与「立即备份」都按该任务配置执行；`full_backup` 的周基线仍可叠加使用。
+- **更自由的备份时间**：计划控件新增「每天多个时间」（`0 3,15 * * *`）、「每 N 小时」（`0 */6 * * *`）、「每 N 分钟」（`*/15 * * * *`）三种模式，并与 cron 双向回显，原有每天/每周/每月/自定义全部保留。
+- **日志面板改为 SSE 实时流**：`GET /api/logs/stream` 首帧下发最近 100 条（含级别统计与总数），随后逐条推送新日志；滚动到顶部自动通过 `GET /api/logs/older?before=<时间>` 向上分段加载，保持滚动位置；贴底时自动跟随，离开页面立即断开。
+- **全部列表分段加载**：`/api/tasks`、`/api/tasks/<id>/snapshots` 支持 `page/page_size`（省略参数时仍返回全量，兼容旧调用），任务列表、快照页、任务详情的运行记录与快照都改为「加载更多」。
+- **自动升级模块** `app/upgrade.py`：自动检查并补齐 `app.yaml` 与任务 YAML 的缺失键、初始化/迁移 SQLite 与 DuckDB、确保目录存在；`bootstrap.prepare()` 与 `python cli.py upgrade [--dry-run]` 都会执行，因此所有 CLI 命令与面板启动前都会先过一遍。
+- 恢复新增 `strip_components` 选项（面板/接口/CLI 均暴露）：默认把快照拍平到目标目录，不再出现 `C/Users/...` 之类源路径前缀。
+
+### Fixed
+- **修复恢复备份带出源路径前缀的问题**：restic 默认按绝对路径还原，现在先恢复到 `data/temp/restore-stage-*`，再按快照 `paths` 计算源根并合并进目标目录（`overwrite` 语义保持不变），最后清理暂存目录；需要原结构时可选关闭。
+- 备份完成后先刷新快照缓存再标记运行成功，消除「运行成功但快照列表仍为空」的竞态。
+- 计划控件布局由固定 5 列改为自动换行，新增的「多个时间 / 间隔」输入不再挤压错位。
+
+### Changed
+- `cli.py` 新增 `upgrade` 命令；`restore` 增加 `--keep-structure`；`run-task` 不传 `--full` 时按任务的 `backup.mode` 决定。
+- `GET /api/tasks/<id>/backup` 不再强制增量，改为遵循 `backup.mode`。
+
+---
+
 ## [0.3.1] - 2026-12-20
 
 ### Added

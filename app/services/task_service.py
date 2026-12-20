@@ -21,6 +21,7 @@ SUBSET_PATTERN = re.compile(r"^(\d+(\.\d+)?%|\d+/\d+|\d+(\.\d+)?[kKmMgGtT])$")
 SIZE_PATTERN = re.compile(r"^\d+(\.\d+)?[kKmMgGtT](i?[bB])?$")
 DURATION_PATTERN = re.compile(r"^\d+[hdwmy]$")
 COMPRESSION_MODES = ("auto", "max", "off")
+BACKUP_MODES = ("incremental", "full")
 RESERVED_TAGS = {"full"}
 
 
@@ -240,6 +241,9 @@ class TaskService:
                 raise TaskError("主机标识不能包含空白字符", "host")
 
         backup_raw = raw.get("backup") or {}
+        mode = str(backup_raw.get("mode") or "incremental").strip().lower()
+        if mode not in BACKUP_MODES:
+            raise TaskError("backup.mode 只能是 incremental 或 full", "backup.mode")
         compression = str(backup_raw.get("compression") or "auto").strip().lower()
         if compression not in COMPRESSION_MODES:
             raise TaskError("backup.compression 只能是 auto / max / off", "backup.compression")
@@ -253,6 +257,7 @@ class TaskService:
                     f"backup.exclude_if_present 只能是文件名：{marker}", "backup.exclude_if_present"
                 )
         backup = {
+            "mode": mode,
             "compression": compression,
             "one_file_system": _as_bool(backup_raw.get("one_file_system"), False),
             "exclude_caches": _as_bool(backup_raw.get("exclude_caches"), False),

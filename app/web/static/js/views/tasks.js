@@ -1,11 +1,19 @@
 import { api } from "../api.js";
 import { $, alertInto, clearAlerts, confirmDialog, escapeHtml, fmtTime, statusChip, toast } from "../ui.js";
 
+const PAGE_SIZE = 20;
+
+let items = [];
+let loadedPage = 0;
+let total = 0;
+
 function render(root, tasks) {
   const container = $("#tasks-table", root);
+  const more = $("#tasks-more", root);
+  $("#tasks-count", root).textContent = `${tasks.length}/${total} 个任务`;
   if (!tasks.length) {
     container.innerHTML = '<p class="dim">还没有任务。<a href="/tasks/new" data-link>现在创建一个</a>。</p>';
-    $("#tasks-count", root).textContent = "";
+    if (more) more.innerHTML = "";
     return;
   }
   const rows = tasks
@@ -21,7 +29,9 @@ function render(root, tasks) {
         <td class="mono">${escapeHtml(task.repository_effective)}
           <div class="dim">${task.repository_mode === "default" ? "统一位置" : "自定义"}${task.repo_exists ? "" : " · 待初始化"}</div>
         </td>
-        <td class="mono">${escapeHtml(task.schedule.cron)}<div class="dim">${next ? fmtTime(next) : "未排期"}</div></td>
+        <td class="mono">${escapeHtml(task.schedule.cron)}<div class="dim">${
+          (task.backup?.mode === "full" ? "每次全量 · " : "") + (next ? fmtTime(next) : "未排期")
+        }</div></td>
         <td>${last ? statusChip(last.status) + `<div class="dim mono">${fmtTime(last.started_at)}</div>` : '<span class="dim">尚未运行</span>'}</td>
         <td>
           <div class="actions">
@@ -37,15 +47,28 @@ function render(root, tasks) {
   container.innerHTML = `<table class="data">
     <thead><tr><th>任务</th><th>状态</th><th>仓库</th><th>计划</th><th>上次结果</th><th>操作</th></tr></thead>
     <tbody>${rows}</tbody></table>`;
-  $("#tasks-count", root).textContent = `${tasks.length} 个任务`;
+  if (more) {
+    more.innerHTML =
+      tasks.length < total
+        ? `<button class="btn btn-sm" data-action="more">加载更多（${tasks.length}/${total}）</button>`
+        : "";
+  }
 }
 
-async function load(root) {
+async function load(root, more = false) {
   const alerts = $("#tasks-alerts", root);
-  clearAlerts(alerts);
+  if (!more) {
+    clearAlerts(alerts);
+    items = [];
+    loadedPage = 0;
+  }
   try {
-    const tasks = await api.get("/api/tasks");
-    render(root, tasks);
+    const nextPage = loadedPage + 1;
+    const { data, meta } = await api.getWithMeta(`/api/tasks?page=${nextPage}&page_size=${PAGE_SIZE}`);
+    loadedPage = nextPage;
+    items = items.concat(data);
+    total = meta.total ?? items.length;
+    render(root, items);
   } catch (error) {
     alertInto(alerts, "error", `加载失败：${error.message}`);
   }
@@ -83,6 +106,14 @@ export function initTasks(root) {
       alertInto(alerts, "error", error.message);
     }
   });
+
+  const more = $("#tasks-more", root);
+  if (more) {
+    more.addEventListener("click", (event) => {
+      if (!event.target.closest('button[data-action="more"]')) return;
+      load(root, true);
+    });
+  }
 
   const reloadButton = root.querySelector('[data-action="reload-config"]');
   if (reloadButton) {

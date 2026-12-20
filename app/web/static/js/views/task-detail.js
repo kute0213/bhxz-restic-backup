@@ -35,7 +35,7 @@ function retentionText(retention) {
 }
 
 function backupText(backup) {
-  const parts = [`压缩 ${backup.compression || "auto"}`];
+  const parts = [backup.mode === "full" ? "每次全量" : "增量", `压缩 ${backup.compression || "auto"}`];
   if (backup.one_file_system) parts.push("不跨文件系统");
   if (backup.exclude_caches) parts.push("跳过缓存目录");
   if (backup.exclude_larger) parts.push(`超过 ${backup.exclude_larger} 跳过`);
@@ -50,7 +50,12 @@ function backupText(backup) {
 export function initTaskDetail(root, params = {}) {
   const taskId = params.taskId || root.dataset.taskId;
   const alerts = $("#detail-alerts", root);
+  const PAGE_SIZE = 20;
   let timer = null;
+  let runsPage = 0;
+  let runsItems = [];
+  let snapsPage = 0;
+  let snapsItems = [];
 
   function stopTimer() {
     if (timer) clearInterval(timer);
@@ -105,11 +110,20 @@ export function initTaskDetail(root, params = {}) {
     return task;
   }
 
-  async function loadRuns() {
-    const runs = await api.get(`/api/runs?task_id=${encodeURIComponent(taskId)}&page_size=20`);
-    $("#detail-run-count", root).textContent = `${runs.length} 条`;
-    $("#detail-runs", root).innerHTML = runs.length
-      ? `<table class="data"><thead><tr><th>开始</th><th>类型</th><th>状态</th><th>新增</th><th>耗时</th><th>错误</th></tr></thead><tbody>${runs
+  async function loadRuns(more = false) {
+    if (!more) {
+      runsPage = 0;
+      runsItems = [];
+    }
+    const nextPage = runsPage + 1;
+    const { data: rows, meta } = await api.getWithMeta(
+      `/api/runs?task_id=${encodeURIComponent(taskId)}&page=${nextPage}&page_size=${PAGE_SIZE}`
+    );
+    runsPage = nextPage;
+    runsItems = runsItems.concat(rows);
+    const total = meta.total ?? runsItems.length;
+    const table = runsItems.length
+      ? `<table class="data"><thead><tr><th>开始</th><th>类型</th><th>状态</th><th>新增</th><th>耗时</th><th>错误</th></tr></thead><tbody>${runsItems
           .map(
             (run) => `<tr>
               <td class="mono">${fmtTime(run.started_at)}</td>
@@ -122,12 +136,27 @@ export function initTaskDetail(root, params = {}) {
           )
           .join("")}</tbody></table>`
       : '<p class="dim">暂无运行记录</p>';
+    const moreRuns = runsItems.length < total && runsItems.length
+      ? `<div class="card-foot"><button class="btn btn-sm" data-action="more-runs">加载更多运行记录（${runsItems.length}/${total}）</button></div>`
+      : "";
+    $("#detail-run-count", root).textContent = `${runsItems.length}/${total} 条`;
+    $("#detail-runs", root).innerHTML = table + moreRuns;
   }
 
-  async function loadSnapshots() {
-    const snapshots = await api.get(`/api/tasks/${encodeURIComponent(taskId)}/snapshots`);
-    $("#detail-snapshots", root).innerHTML = snapshots.length
-      ? `<table class="data"><thead><tr><th>时间</th><th>快照</th><th>标签</th><th>操作</th></tr></thead><tbody>${snapshots
+  async function loadSnapshots(more = false) {
+    if (!more) {
+      snapsPage = 0;
+      snapsItems = [];
+    }
+    const nextPage = snapsPage + 1;
+    const { data: rows, meta } = await api.getWithMeta(
+      `/api/tasks/${encodeURIComponent(taskId)}/snapshots?page=${nextPage}&page_size=${PAGE_SIZE}`
+    );
+    snapsPage = nextPage;
+    snapsItems = snapsItems.concat(rows);
+    const total = meta.total ?? snapsItems.length;
+    const table = snapsItems.length
+      ? `<table class="data"><thead><tr><th>时间</th><th>快照</th><th>标签</th><th>操作</th></tr></thead><tbody>${snapsItems
           .map(
             (item) => `<tr>
               <td class="mono">${fmtTime(item.time)}</td>
@@ -138,6 +167,10 @@ export function initTaskDetail(root, params = {}) {
           )
           .join("")}</tbody></table>`
       : '<p class="dim">暂无快照，先执行一次备份</p>';
+    const moreSnaps = snapsItems.length < total && snapsItems.length
+      ? `<div class="card-foot"><button class="btn btn-sm" data-action="more-snaps">加载更多快照（${snapsItems.length}/${total}）</button></div>`
+      : "";
+    $("#detail-snapshots", root).innerHTML = table + moreSnaps;
   }
 
   function showProgress(label, percent, text) {
@@ -210,6 +243,13 @@ export function initTaskDetail(root, params = {}) {
         }
       });
     }
+  });
+
+  root.addEventListener("click", (event) => {
+    const button = event.target.closest('button[data-action="more-runs"], button[data-action="more-snaps"]');
+    if (!button) return;
+    const load = button.dataset.action === "more-runs" ? loadRuns(true) : loadSnapshots(true);
+    load.catch((error) => alertInto(alerts, "error", error.message));
   });
 
   (async () => {

@@ -163,8 +163,12 @@ robocopy D:\backup E:\backup-copy\backup /MIR /R:1 /W:1 /LOG:D:\restic-backup\da
 cd D:\restic-backup
 python update.py --dry-run     # 预演：只打印将覆盖 / 将删除的内容，不写盘
 python update.py               # 正式更新：下载 GitHub 最新源码并合并覆盖
+python cli.py upgrade --dry-run # 检查配置文件/数据库是否需要补键与迁移（不写盘）
+python cli.py upgrade           # 补齐 app.yaml、任务 YAML 缺省键并迁移数据库（幂等）
 nssm restart ResticBackup      # 重启面板进程使新代码生效
 ```
+
+> `cli.py` 的每个命令（含 `serve`）在运行前都会自动执行一次 `upgrade`，因此正常重启即可完成配置与数据库升级；上面的手动命令用于提前检查。
 
 脚本行为（`update.py`）：
 

@@ -1,17 +1,24 @@
 import { api } from "../api.js";
 import { $, alertInto, clearAlerts, escapeHtml, fmtBytes, fmtTime, toast } from "../ui.js";
 
+const PAGE_SIZE = 50;
+
+let items = [];
+let loadedPage = 0;
+let total = 0;
+
 async function fillTasks(select) {
   const tasks = await api.get("/api/tasks");
   select.innerHTML = tasks.map((task) => `<option value="${escapeHtml(task.id)}">${escapeHtml(task.name)}（${escapeHtml(task.id)}）</option>`).join("");
   return tasks;
 }
 
-function renderSnapshots(root, items) {
+function renderSnapshots(root, list) {
   const container = $("#snap-table", root);
-  $("#snap-count", root).textContent = `${items.length} 个快照`;
-  container.innerHTML = items.length
-    ? `<table class="data"><thead><tr><th>时间</th><th>快照 ID</th><th>主机</th><th>标签</th><th>路径</th><th>操作</th></tr></thead><tbody>${items
+  const more = $("#snap-more", root);
+  $("#snap-count", root).textContent = `${list.length}/${total} 个快照`;
+  container.innerHTML = list.length
+    ? `<table class="data"><thead><tr><th>时间</th><th>快照 ID</th><th>主机</th><th>标签</th><th>路径</th><th>操作</th></tr></thead><tbody>${list
         .map(
           (item) => `<tr>
             <td class="mono">${fmtTime(item.time)}</td>
@@ -24,6 +31,12 @@ function renderSnapshots(root, items) {
         )
         .join("")}</tbody></table>`
     : '<p class="dim">该任务暂无快照</p>';
+  if (more) {
+    more.innerHTML =
+      list.length < total
+        ? `<button class="btn btn-sm" data-action="more">加载更多（${list.length}/${total}）</button>`
+        : "";
+  }
 }
 
 async function browse(root, taskId, snapshotId) {
@@ -58,24 +71,37 @@ export function initSnapshots(root) {
   const alerts = $("#snap-alerts", root);
   let currentTask = "";
 
-  async function loadList() {
+  async function loadList(more = false) {
     currentTask = select.value;
     if (!currentTask) return;
-    clearAlerts(alerts);
+    if (!more) {
+      items = [];
+      loadedPage = 0;
+      clearAlerts(alerts);
+    }
     try {
-      const items = await api.get(`/api/tasks/${encodeURIComponent(currentTask)}/snapshots`);
+      const nextPage = loadedPage + 1;
+      const { data, meta } = await api.getWithMeta(
+        `/api/tasks/${encodeURIComponent(currentTask)}/snapshots?page=${nextPage}&page_size=${PAGE_SIZE}`
+      );
+      loadedPage = nextPage;
+      items = items.concat(data);
+      total = meta.total ?? items.length;
       renderSnapshots(root, items);
     } catch (error) {
       alertInto(alerts, "error", `加载失败：${error.message}`);
     }
   }
 
-  select.addEventListener("change", loadList);
+  select.addEventListener("change", () => loadList());
 
   root.querySelector('[data-action="refresh"]').addEventListener("click", async () => {
     if (!currentTask) return;
     try {
-      const items = await api.post(`/api/tasks/${encodeURIComponent(currentTask)}/snapshots/refresh`);
+      const list = await api.post(`/api/tasks/${encodeURIComponent(currentTask)}/snapshots/refresh`);
+      items = list;
+      total = list.length;
+      loadedPage = Math.ceil(list.length / PAGE_SIZE);
       renderSnapshots(root, items);
       toast("已从仓库刷新快照");
     } catch (error) {
@@ -88,6 +114,14 @@ export function initSnapshots(root) {
     if (!button) return;
     browse(root, currentTask, button.dataset.id);
   });
+
+  const more = $("#snap-more", root);
+  if (more) {
+    more.addEventListener("click", (event) => {
+      if (!event.target.closest('button[data-action="more"]')) return;
+      loadList(true);
+    });
+  }
 
   (async () => {
     try {

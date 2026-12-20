@@ -28,10 +28,12 @@ class BackupService:
 
     # ------------------------------------------------------------ 触发
 
-    def start(self, task_id: str, trigger: str = "manual", full: bool = False) -> int:
+    def start(self, task_id: str, trigger: str = "manual", full: bool | None = None) -> int:
         task = self.services.task_service.get(task_id)
         if trigger == "schedule" and not task["enabled"]:
             raise TaskError(f"任务已禁用：{task_id}", "enabled")
+        if full is None:
+            full = (task.get("backup") or {}).get("mode") == "full"
         kind = "full" if full else "backup"
         run_id = dao.create_run(task_id, kind, trigger)
         cancel_event = threading.Event()
@@ -135,6 +137,9 @@ class BackupService:
 
                 status = "success" if result.exit_code == 0 else "partial"
                 summary = parsed.summary
+                # 先刷新快照缓存再标记成功，避免面板读到“成功但快照列表为空”
+                if summary.snapshot_id:
+                    self._refresh_snapshots(task_id, ctx)
                 dao.update_run(
                     run_id,
                     status=status,
@@ -169,9 +174,6 @@ class BackupService:
                     task_id=task_id,
                     run_id=run_id,
                 )
-
-                if summary.snapshot_id:
-                    self._refresh_snapshots(task_id, ctx)
 
                 try:
                     self.services.retention_service.start(task_id, trigger="post-backup")

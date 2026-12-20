@@ -195,17 +195,28 @@ def replace_snapshots(task_id: str, snapshots: list[dict]) -> None:
             )
 
 
-def list_snapshots(task_id: str) -> list[dict]:
+def list_snapshots(task_id: str, limit: int | None = None, offset: int = 0) -> list[dict]:
+    sql = "SELECT * FROM snapshots_cache WHERE task_id = ? ORDER BY time DESC"
+    params: list[Any] = [task_id]
+    if limit is not None:
+        sql += " LIMIT ? OFFSET ?"
+        params.extend([int(limit), int(offset)])
     with db() as conn:
-        rows = conn.execute(
-            "SELECT * FROM snapshots_cache WHERE task_id = ? ORDER BY time DESC", (task_id,)
-        ).fetchall()
+        rows = conn.execute(sql, params).fetchall()
     result = []
     for row in _rows(rows):
         row["tags"] = json.loads(row.get("tags") or "[]")
         row["paths"] = json.loads(row.get("paths") or "[]")
         result.append(row)
     return result
+
+
+def count_snapshots(task_id: str) -> int:
+    with db() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS total FROM snapshots_cache WHERE task_id = ?", (task_id,)
+        ).fetchone()
+    return int(row["total"]) if row else 0
 
 
 # ---------------------------------------------------------------- 设置

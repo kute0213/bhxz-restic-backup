@@ -93,6 +93,7 @@ export function initRestore(root) {
       include_paths: include,
       overwrite: $("#restore-overwrite", root).value,
       cleanup_after: $("#restore-cleanup", root).value === "true",
+      strip_components: $("#restore-flatten", root).value === "true",
       confirm_task_id: taskId,
     };
     try {

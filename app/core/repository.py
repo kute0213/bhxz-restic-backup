@@ -25,6 +25,20 @@ def snapshots(ctx: ResticContext) -> list[dict]:
     return []
 
 
+def snapshot_paths(ctx: ResticContext, snapshot_id: str) -> list[str]:
+    """读取快照记录的源路径列表；失败返回空列表，由调用方回退到任务配置。"""
+    result = runner.run(command.cat_snapshot_argv(ctx, snapshot_id), timeout_seconds=600)
+    if result.exit_code != 0:
+        return []
+    data = parser.extract_json_array(result.stdout)
+    if not isinstance(data, dict):
+        return []
+    paths = data.get("paths")
+    if isinstance(paths, list):
+        return [str(item) for item in paths if str(item).strip()]
+    return []
+
+
 def stats(ctx: ResticContext, mode: str = "restore-size") -> dict:
     result = runner.run(command.stats_argv(ctx, mode), timeout_seconds=1800)
     if result.exit_code != 0:

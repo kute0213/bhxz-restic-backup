@@ -73,6 +73,7 @@ export function initTaskForm(root, params = {}) {
 
     const backup = task.backup || {};
     $("#f-host", root).value = task.host || "";
+    $("#f-backup-mode", root).value = backup.mode || "incremental";
     $("#f-compression", root).value = backup.compression || "auto";
     $("#f-read-concurrency", root).value = backup.read_concurrency ?? 0;
     $("#f-exclude-larger", root).value = backup.exclude_larger || "";
@@ -127,6 +128,7 @@ export function initTaskForm(root, params = {}) {
       tags: commas($("#f-tags", root).value),
       host: $("#f-host", root).value.trim() || null,
       backup: {
+        mode: $("#f-backup-mode", root).value,
         compression: $("#f-compression", root).value,
         read_concurrency: Number($("#f-read-concurrency", root).value || 0),
         exclude_larger: $("#f-exclude-larger", root).value.trim() || null,

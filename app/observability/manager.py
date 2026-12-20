@@ -30,6 +30,8 @@ class LoggingManager:
         self._stop = threading.Event()
         self._dropped = 0
         self._started = False
+        self._subscribers: set[queue.Queue] = set()
+        self._sub_lock = threading.Lock()
 
     # ------------------------------------------------------------ 生命周期
 
@@ -87,6 +89,38 @@ class LoggingManager:
                 sink.write(records)
             except Exception:  # noqa: BLE001 - 单个落点失败不影响其它落点
                 continue
+        self._publish(records)
+
+    # ------------------------------------------------------------ 订阅（SSE）
+
+    def subscribe(self, maxsize: int = 2000) -> queue.Queue:
+        """注册一个实时日志订阅队列；调用方负责在结束时 unsubscribe。"""
+        subscriber: queue.Queue = queue.Queue(maxsize=maxsize)
+        with self._sub_lock:
+            self._subscribers.add(subscriber)
+        return subscriber
+
+    def unsubscribe(self, subscriber: queue.Queue) -> None:
+        with self._sub_lock:
+            self._subscribers.discard(subscriber)
+
+    def _publish(self, records: list[LogRecord]) -> None:
+        with self._sub_lock:
+            if not self._subscribers:
+                return
+            targets = list(self._subscribers)
+        rows = [record.to_dict() for record in records]
+        for subscriber in targets:
+            for row in rows:
+                try:
+                    subscriber.put_nowait(row)
+                except queue.Full:
+                    # 订阅端读得太慢：丢掉最旧一条，保证实时性优先
+                    try:
+                        subscriber.get_nowait()
+                        subscriber.put_nowait(row)
+                    except (queue.Empty, queue.Full):
+                        break
 
     def flush(self, timeout: float = 2.0) -> None:
         waiter = threading.Event()

@@ -49,6 +49,11 @@ def cat_config_argv(ctx: ResticContext) -> list[str]:
     return base(ctx) + ["cat", "config"]
 
 
+def cat_snapshot_argv(ctx: ResticContext, snapshot_id: str) -> list[str]:
+    """读取快照元数据（含 paths），用于恢复时计算需要剥离的源路径前缀。"""
+    return base(ctx) + ["cat", "snapshot", snapshot_id]
+
+
 def backup_argv(
     ctx: ResticContext,
     paths: list[str],

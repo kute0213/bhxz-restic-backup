@@ -35,6 +35,14 @@ def create_app(start_services: bool = True) -> Flask:
     app.extensions["services"] = services
     if start_services:
         services.start()
+        upgrade_summary = prepared.get("upgrade") or {}
+        if upgrade_summary.get("changed"):
+            services.log_store.info(
+                "upgrade",
+                "upgrade.applied",
+                f"自动升级完成：app.yaml 补 {len(upgrade_summary.get('app_config') or [])} 个键，"
+                f"{len(upgrade_summary.get('tasks') or {})} 个任务配置补默认值",
+            )
 
     register_api(app)
     app.register_blueprint(web_views.bp)
