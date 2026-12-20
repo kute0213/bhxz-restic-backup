@@ -2,7 +2,7 @@
 
 restic 引擎 + Python 编排 + Flask 管理面板。增量去重备份、VSS 热备份、定时全量基线、保留策略、校验与恢复演练、失败邮件告警、MCSM 风格可视化面板。
 
-**当前版本：v0.2.0（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
+**当前版本：v0.2.1（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
 
 ## 快速导航
 
@@ -46,6 +46,7 @@ app/
 ├── security/   # 单密码认证、Fernet 加密、路径防护
 └── utils/      # 时间、字节、cron、任务锁
 cli.py          # serve / run-task / check / forget / restore / reload / reset-password
+update.py       # 一键更新：下载最新源码合并覆盖（data/ 强保护）+ 清理过时文件
 ```
 
 ## 常用命令
@@ -58,3 +59,18 @@ python cli.py restore prod-web latest D:\restore\prod-web
 python cli.py forget prod-web          # 手动执行保留策略
 python cli.py reset-password           # 本地重置管理员密码
 ```
+
+## 更新
+
+服务器上直接跑一键更新脚本（纯标准库，无需 git，无需停服务）：
+
+```powershell
+python update.py --dry-run     # 预演：只打印将覆盖 / 将删除的文件
+python update.py               # 正式更新
+nssm restart ResticBackup      # 重启面板进程使新代码生效
+```
+
+- **`data/` 整棵目录绝不覆盖、绝不删除**（SQLite、DuckDB 日志、restic 仓库、仓库密码、会话密钥都在其中）；
+- 代码文件按 GitHub 最新源码合并覆盖，并自动删除新版已删除的多余文件；
+- 保护名单另含 `.git`、虚拟环境、`.env*`、`start.*`、`.uploads`；结果写入 `data/logs/update.log`；
+- 常用参数：`--branch dev`、`--no-pip`、`--quiet`。细节见 [运维手册 §7](docs/OPERATIONS.md)。

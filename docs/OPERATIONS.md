@@ -155,9 +155,40 @@ robocopy D:\backup E:\backup-copy\backup /MIR /R:1 /W:1 /LOG:D:\restic-backup\da
 
 ## 7. 升级与回滚
 
+### 7.1 一键更新（推荐）
+
+服务器上执行（纯标准库，不依赖 git，可不停服务）：
+
+```powershell
+cd D:\restic-backup
+python update.py --dry-run     # 预演：只打印将覆盖 / 将删除的内容，不写盘
+python update.py               # 正式更新：下载 GitHub 最新源码并合并覆盖
+nssm restart ResticBackup      # 重启面板进程使新代码生效
+```
+
+脚本行为（`update.py`）：
+
+| 环节 | 说明 |
+|---|---|
+| 镜像测速 | 官方 + codeload + 20 余个代理镜像并发探测，单镜像 2 秒超时，整体 ≤ 2 秒 |
+| 版本锁定 | 先取分支最新 commit SHA，再下载不可变的 `<sha>` 归档，避免镜像缓存旧代码 |
+| 合并覆盖 | 逐文件覆盖；除 `data/`、`.git`、虚拟环境、`.env*`、`start.*` 等保护项外，代码与 `requirements.txt` 全部按新版更新 |
+| 自动清理 | 以新版清单为准，删除 GitHub 上已删除的文件与目录 |
+| 数据保护 | `data/` 整棵目录（含 `config/db/logs/repos/passwords/temp/exports/cache`）在覆盖与清理两个环节都被强制跳过，**绝不覆盖、绝不删除** |
+| 依赖 | 默认执行 `pip install -r requirements.txt`，`--no-pip` 可跳过 |
+| 追溯 | 结果追加写入 `data/logs/update.log` |
+| 退出码 | `0` 成功 / `1` 失败 / `2` 参数或环境问题 |
+
+常用参数：`--dry-run`（预演）、`--branch dev`（指定分支，失败回退 `main`/`master`）、`--no-pip`、`--quiet`（或 `RB_UPDATE_QUIET=1`）。
+
+> 升级前建议先停服务，或至少确认当前没有正在运行的备份：更新只替换代码文件，改动在重启后生效，但运行中的进程可能读到替换中的文件。
+
+### 7.2 手工升级
+
 1. 停服务 → 备份 `data/config`、`data/db`、`data/logs` → 替换 `app/` 代码 → 启动服务；
 2. 启动时自动执行 SQLite 迁移；
 3. 回滚：恢复上述三个目录 + 旧代码目录，重启即可（restic 仓库格式由 restic 版本决定，升级 restic 前先读其兼容性说明）。
+
 
 ## 8. 日志留存
 

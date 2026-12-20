@@ -21,3 +21,6 @@ Thumbs.db
 
 # 日志与导出
 *.log
+
+# IDE 上传的参考文件
+.uploads/

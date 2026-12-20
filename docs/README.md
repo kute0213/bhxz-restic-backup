@@ -151,6 +151,25 @@ NSSM 只负责「挂住进程 + 崩溃自动重启」，不承担任何定时职
 6. 做一次恢复到 `D:/verify/restore-target` 并比对哈希；
 7. 做磁盘满与密码错误两次故障演练。
 
+### 3.9 升级到新版本（`update.py`）
+
+`update.py` 是纯标准库的一键更新脚本，不需要 git，也不用停服务：
+
+```powershell
+python update.py --dry-run     # 先预演：只打印将覆盖与将删除的文件，不动磁盘
+python update.py               # 正式更新
+nssm restart ResticBackup      # 重启面板进程，新代码生效
+```
+
+规则：
+
+- **`data/` 整棵目录绝不覆盖、绝不删除**（SQLite、DuckDB 日志、restic 仓库、密码文件、会话密钥都在里面）；
+- 其余代码文件**按新版 GitHub 源码合并覆盖**，并自动删除「新版已删除」的多余文件；
+- 保护名单还包括 `.git`、虚拟环境、`.env`、`start.*` 本地启动脚本、`.uploads`；
+- 更新结果同时写入 `data/logs/update.log`，便于静默运行后追溯。
+
+详见 [运维手册 §7 升级与回滚](OPERATIONS.md)。
+
 ---
 
 ## 4. 使用方式
