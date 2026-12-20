@@ -2,7 +2,7 @@
 
 restic 引擎 + Python 编排 + Flask 管理面板。增量去重备份、VSS 热备份、定时全量基线、保留策略、校验与恢复演练、失败邮件告警、MCSM 风格可视化面板。
 
-**当前版本：v0.2.1（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
+**当前版本：v0.3.0（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
 
 ## 快速导航
 
@@ -23,11 +23,12 @@ restic 引擎 + Python 编排 + Flask 管理面板。增量去重备份、VSS �
 ```powershell
 winget install --id restic.restic -e
 pip install -r requirements.txt
-python cli.py serve     # http://127.0.0.1:8000  admin / admin1324
+python cli.py serve     # http://127.0.0.1:8000  登录只需密码：admin1324
 ```
 
 ## 核心约定
 
+- 面板为**白色 + 深灰**设计语言：白色内容区 + 深灰侧栏，MCSM 风格卡片与居中弹窗；登录页只需输入管理员密码；
 - 任务配置唯一真实源：`data/config/tasks/*.yaml`，热重载生效；
 - 统一备份位置：全局设一个 `backup_root`，新建任务默认把仓库放在 `<backup_root>/<任务ID>`，任务也可自定义目录；
 - 元数据 SQLite（`data/db`），结构化日志 DuckDB（`data/logs`），仓库密码默认 `data/passwords`，临时与导出在 `data/temp`、`data/exports`；

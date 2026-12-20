@@ -114,6 +114,17 @@ exclude_patterns:
 
 tags: ["prod", "web"]
 
+host: null                                  # restic --host；留空使用 app.hostname
+
+backup:
+  compression: "auto"                       # auto / max / off
+  one_file_system: false                    # --one-file-system
+  exclude_caches: false                     # --exclude-caches
+  exclude_larger: null                      # --exclude-larger-than，如 "50M"
+  exclude_if_present: []                    # --exclude-if-present，如 [".nobackup"]
+  read_concurrency: 0                       # --read-concurrency，0 = restic 默认
+  skip_if_unchanged: false                  # --skip-if-unchanged
+
 schedule:
   cron: "0 3 * * *"                        # 每天 03:00
   timezone: "Asia/Shanghai"
@@ -123,13 +134,18 @@ full_backup:
   cron: "0 4 * * 0"                        # 每周日 04:00 打全量基线
 
 retention:
+  keep_last: 0                              # --keep-last
+  keep_hourly: 0                            # --keep-hourly
   keep_daily: 7
   keep_weekly: 4
   keep_monthly: 6
+  keep_yearly: 0
+  keep_within: null                         # --keep-within，如 "30d"
   keep_tag_full: true
   auto_prune: true
 
 verify:
+  check_enabled: true                       # 关闭后不再按计划 check
   check_cron: "0 5 * * 6"
   restore_test_cron: "0 6 1 * *"
   restore_test_cron_enabled: true
@@ -141,6 +157,7 @@ verify:
 notify:
   enabled: true
   min_level: "error"
+  on_success: false                         # 备份成功也发一封汇总邮件
   extra_recipients: []                     # 追加收件人，与设置页全局列表合并去重
 ```
 
@@ -156,11 +173,23 @@ notify:
 | `source_paths` | list[str] | 是 | ≥1；每项必须绝对路径且当前存在；不允许重复；不允许包含解析后的仓库路径 |
 | `exclude_patterns` | list[str] | 是 | 可为空数组；不允许空字符串 |
 | `tags` | list[str] | 是 | 可为空；不允许空格；保留字 `full` 由系统在基线快照时自动追加 |
+| `host` | str \| null | 否 | 覆盖 `restic --host`；留空取 `app.hostname`；不允许空白字符（改主机名后旧快照不在新 host 下，需注意） |
+| `backup.compression` | str | 是 | `auto` / `max` / `off`，默认 `auto` |
+| `backup.one_file_system` | bool | 是 | 透传 `--one-file-system`，不跨挂载点 |
+| `backup.exclude_caches` | bool | 是 | 透传 `--exclude-caches`，跳过 CACHEDIR.TAG 目录 |
+| `backup.exclude_larger` | str \| null | 否 | `--exclude-larger-than`，格式如 `50M` / `2G` / `512K` |
+| `backup.exclude_if_present` | list[str] | 是 | `--exclude-if-present`，每项只能是文件名（不能含路径分隔符） |
+| `backup.read_concurrency` | int | 是 | 0~64，0 表示使用 restic 默认并发 |
+| `backup.skip_if_unchanged` | bool | 是 | 透传 `--skip-if-unchanged`，内容无变化时不产生新快照 |
 | `schedule.cron` | str | 是 | 5 段标准 cron；最小间隔 5 分钟 |
 | `schedule.timezone` | str | 是 | 默认取 `app.timezone` |
 | `full_backup.enabled` | bool | 是 | 关闭后不再产生基线，`keep_tag_full` 自动失效 |
-| `retention.keep_*` | int | 是 | 0~365；三者不可全为 0 |
+| `retention.keep_last/hourly/daily/weekly/monthly/yearly` | int | 是 | 各档保留数量，范围见下；可全为 0 但必须至少有一条规则 |
+| `retention.keep_within` | str \| null | 否 | `--keep-within`，格式 `<数字><h/d/w/m/y>`，如 `30d`、`12h`、`2y` |
+| `retention.keep_daily` 等上限 | — | — | last/day/week/month ≤ 3650，hourly ≤ 8760，yearly ≤ 100 |
+| `verify.check_enabled` | bool | 是 | 关闭后不注册 `check` 计划任务（手动仍可触发） |
 | `verify.verify_paths` | list[str] | 否 | 为空时演练只校验快照整体结构 |
+| `notify.on_success` | bool | 是 | 备份成功后额外发送汇总邮件（不受 `min_level` 过滤） |
 
 ### 2.2 路径解析规则
 

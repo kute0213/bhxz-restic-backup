@@ -1,30 +1,43 @@
 :root {
-  /* 配色：深色面板 + 青绿主色（MCSM 风格） */
-  --bg: #16181c;
-  --bg-elevated: #1b1e23;
-  --surface: #22262c;
-  --surface-2: #282d34;
-  --surface-3: #30363e;
-  --border: #333941;
-  --border-strong: #3f4650;
+  /* 配色：白色主界面 + 深灰结构（MCSM 风格、浅色版） */
+  --bg: #f3f4f6;
+  --bg-elevated: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f8f9fa;
+  --surface-3: #eef0f2;
+  --border: #e4e6e9;
+  --border-strong: #d0d3d8;
 
-  --text: #e6e9ee;
-  --text-dim: #97a0ad;
-  --text-muted: #6f7885;
+  --text: #1d2025;
+  --text-dim: #545a63;
+  --text-muted: #8a9099;
 
-  --primary: #3fd08a;
-  --primary-strong: #2fb877;
-  --primary-soft: rgba(63, 208, 138, 0.12);
-  --danger: #ef5b5b;
-  --danger-soft: rgba(239, 91, 91, 0.12);
-  --warn: #e6b450;
-  --warn-soft: rgba(230, 180, 80, 0.12);
-  --info: #5b9bef;
-  --info-soft: rgba(91, 155, 239, 0.12);
+  /* 主操作色：深灰，文字反白 */
+  --primary: #262a30;
+  --primary-strong: #12151a;
+  --primary-soft: #eef0f2;
+  --primary-contrast: #ffffff;
+
+  --ok: #18794e;
+  --ok-soft: #e7f4ed;
+  --danger: #bf2c2c;
+  --danger-soft: #fdeceb;
+  --warn: #9a5b00;
+  --warn-soft: #fdf3e3;
+  --info: #2158c7;
+  --info-soft: #eaf0fd;
+
+  /* 侧边栏：深灰底 + 浅色文字 */
+  --sidebar-bg: #24262b;
+  --sidebar-bg-2: #1b1d21;
+  --sidebar-text: #d6dae0;
+  --sidebar-dim: #8d949d;
+  --sidebar-active: #34383f;
+  --sidebar-border: #32363c;
 
   --radius-sm: 4px;
   --radius: 6px;
-  --radius-lg: 8px;
+  --radius-lg: 10px;
 
   --gap-xs: 4px;
   --gap-sm: 8px;
@@ -32,7 +45,10 @@
   --gap-lg: 16px;
   --gap-xl: 24px;
 
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-1: 0 1px 2px rgba(17, 21, 26, 0.05);
+  --shadow-2: 0 8px 24px rgba(17, 21, 26, 0.08);
+  --shadow-modal: 0 24px 64px rgba(17, 21, 26, 0.18);
+
   --font-sans: "Segoe UI", "Microsoft YaHei", "PingFang SC", "Helvetica Neue", Arial, sans-serif;
   --font-mono: "Cascadia Mono", "JetBrains Mono", Consolas, "Courier New", monospace;
 

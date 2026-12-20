@@ -20,6 +20,33 @@ function scheduleText(cron) {
   return `${escapeHtml(describeCron(cron))}<div class="dim mono">${escapeHtml(cron)}</div>`;
 }
 
+function retentionText(retention) {
+  const parts = [];
+  if (retention.keep_last) parts.push(`最近 ${retention.keep_last}`);
+  if (retention.keep_hourly) parts.push(`每小时 ${retention.keep_hourly}`);
+  if (retention.keep_daily) parts.push(`每日 ${retention.keep_daily}`);
+  if (retention.keep_weekly) parts.push(`每周 ${retention.keep_weekly}`);
+  if (retention.keep_monthly) parts.push(`每月 ${retention.keep_monthly}`);
+  if (retention.keep_yearly) parts.push(`每年 ${retention.keep_yearly}`);
+  if (retention.keep_within) parts.push(`窗口 ${retention.keep_within}`);
+  if (retention.keep_tag_full) parts.push("保底 full");
+  if (retention.auto_prune) parts.push("自动 prune");
+  return parts.join(" / ") || "未设置";
+}
+
+function backupText(backup) {
+  const parts = [`压缩 ${backup.compression || "auto"}`];
+  if (backup.one_file_system) parts.push("不跨文件系统");
+  if (backup.exclude_caches) parts.push("跳过缓存目录");
+  if (backup.exclude_larger) parts.push(`超过 ${backup.exclude_larger} 跳过`);
+  if ((backup.exclude_if_present || []).length) {
+    parts.push(`标记 ${backup.exclude_if_present.join(", ")}`);
+  }
+  if (backup.read_concurrency) parts.push(`读取并发 ${backup.read_concurrency}`);
+  if (backup.skip_if_unchanged) parts.push("无变化跳过");
+  return parts.join(" · ");
+}
+
 export function initTaskDetail(root, params = {}) {
   const taskId = params.taskId || root.dataset.taskId;
   const alerts = $("#detail-alerts", root);
@@ -49,17 +76,31 @@ export function initTaskDetail(root, params = {}) {
       ${infoItem("仓库状态", task.repo_exists ? '<span class="chip chip-ok">已初始化</span>' : '<span class="chip chip-warn">待初始化</span>')}
       ${infoItem("密码文件", `<span class="mono">${escapeHtml(task.password_file_effective)}</span>`)}
       ${infoItem("源目录", task.source_paths.map((item) => `<div class="mono">${escapeHtml(item)}</div>`).join(""))}
+      ${infoItem(
+        "快照主机",
+        `<span class="mono">${escapeHtml(task.host_effective || "-")}</span>` +
+          (task.host ? '<span class="dim">（任务自定义）</span>' : '<span class="dim">（系统默认）</span>')
+      )}
+      ${infoItem("备份参数", escapeHtml(backupText(task.backup || {})))}
       ${infoItem("备份计划", scheduleText(task.schedule.cron))}
       ${infoItem("全量基线", task.full_backup.enabled ? scheduleText(task.full_backup.cron) : "未启用")}
       ${infoItem("下次执行", `<span class="mono">${escapeHtml(nextLines || "未排期")}</span>`)}
+      ${infoItem("保留策略", escapeHtml(retentionText(task.retention)))}
       ${infoItem(
-        "保留策略",
-        `每日 ${task.retention.keep_daily} / 每周 ${task.retention.keep_weekly} / 每月 ${task.retention.keep_monthly}` +
-          `${task.retention.keep_tag_full ? " / 保底 full" : ""}${task.retention.auto_prune ? " / 自动 prune" : ""}`
+        "校验",
+        task.verify.check_enabled === false
+          ? "结构校验已关闭"
+          : `check ${escapeHtml(task.verify.check_cron)}${
+              task.verify.restore_test_cron_enabled ? `；演练 ${escapeHtml(task.verify.restore_test_cron)}` : ""
+            }`
       )}
-      ${infoItem("校验", `check ${escapeHtml(task.verify.check_cron)}${task.verify.restore_test_cron_enabled ? `；演练 ${escapeHtml(task.verify.restore_test_cron)}` : ""}`)}
       ${infoItem("标签", task.tags.length ? task.tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join("") : '<span class="dim">无</span>')}
-      ${infoItem("告警", task.notify.enabled ? `最低级别 ${escapeHtml(task.notify.min_level)}` : "已关闭")}
+      ${infoItem(
+        "告警",
+        task.notify.enabled
+          ? `最低级别 ${escapeHtml(task.notify.min_level)}${task.notify.on_success ? " · 成功也通知" : ""}`
+          : "已关闭"
+      )}
     </div>`;
     return task;
   }

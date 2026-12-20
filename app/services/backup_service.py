@@ -120,6 +120,7 @@ class BackupService:
                     task["source_paths"],
                     tags,
                     task["exclude_patterns"],
+                    task.get("backup") or {},
                     on_progress=on_progress,
                     timeout_seconds=ctx.timeout_seconds,
                     cancel_event=cancel_event,

@@ -191,11 +191,11 @@ restic forget --keep-daily N --keep-weekly N --keep-monthly N --keep-tag full
 |---|---|
 | 探测仓库 | `restic -r <repo> --password-file <pf> cat config` |
 | 初始化 | `restic -r <repo> --password-file <pf> init` |
-| 备份 | `restic -r <repo> --password-file <pf> --json backup <path...> --use-fs-snapshot --host <hostname> --tag <tag...> --exclude <pat...> --compression auto --verbose=2` |
+| 备份 | `restic -r <repo> --password-file <pf> --json backup <path...> --use-fs-snapshot --host <host> --tag <tag...> --exclude <pat...> [--one-file-system] [--exclude-caches] [--exclude-larger-than 50M] [--exclude-if-present <name>] [--read-concurrency N] [--skip-if-unchanged] --compression auto --verbose=2` |
 | 全量基线 | 同上，额外 `--tag full` |
-| 列出快照 | `restic -r <repo> --password-file <pf> --json snapshots --host <hostname>` |
+| 列出快照 | `restic -r <repo> --password-file <pf> --json snapshots --host <host>` |
 | 统计 | `restic -r <repo> --password-file <pf> --json stats --mode restore-size` |
-| 保留 | `restic -r <repo> --password-file <pf> --json forget --keep-daily N --keep-weekly N --keep-monthly N --keep-tag full` |
+| 保留 | `restic -r <repo> --password-file <pf> --json forget [--keep-last N] [--keep-hourly N] --keep-daily N --keep-weekly N --keep-monthly N [--keep-yearly N] [--keep-within 30d] --keep-tag full` |
 | 清理数据 | `restic -r <repo> --password-file <pf> prune` |
 | 校验 | `restic -r <repo> --password-file <pf> --json check [--read-data-subset=5%]` |
 | 恢复 | `restic -r <repo> --password-file <pf> restore <snapshot_id> --target <abs_dir> --verify` |
@@ -241,8 +241,8 @@ CREATE TABLE logs (
 
 ### 6.1 设计语言
 
-- 深色面板：背景 `#1b1d21`，卡片 `#24272c`，分隔线 `#33373d`；
-- 主色：青绿 `#3fd08a`（成功/主按钮），危险 `#ef5b5b`，警告 `#e6b450`，信息 `#5b9bef`；
+- 白色 + 深灰：内容区 `#ffffff` / `#f3f4f6`，侧边栏深灰 `#24262b`，分隔线 `#e4e6e9`；
+- 主色：深灰 `#262a30`（主按钮/主操作，文字反白），成功 `#18794e`，危险 `#bf2c2c`，警告 `#9a5b00`，信息 `#2158c7`；
 - 圆角 6~8px、1px 细边框、极轻阴影，不用大投影与玻璃拟态；
 - 数字与路径一律等宽字体，表格行高紧凑，状态用胶囊标签表达；
 - 左侧固定导航（图标 + 文字）+ 顶部状态条（restic 版本、仓库健康、运行中任务数、磁盘剩余）。

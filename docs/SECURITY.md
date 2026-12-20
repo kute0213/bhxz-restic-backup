@@ -37,7 +37,7 @@
 
 ## 3. 认证与访问
 
-- 单管理员：用户名 `admin`，初始密码 `admin1324`，首次登录后提示修改；密码以 PBKDF2-SHA256（60 万次迭代 + 16 字节盐）入库，不存明文。
+- 单管理员：账号固定 `admin`，登录页**只需输入密码**，初始密码 `admin1324`，首次登录后提示修改；密码以 PBKDF2-SHA256（60 万次迭代 + 16 字节盐）入库，不存明文。
 - 会话：Flask session（`secret_key` 来自 `data/cache/secret.key`），Cookie `HttpOnly`、`SameSite=Lax`、`Secure`（启用 HTTPS 时），空闲 8 小时过期。
 - 登录限流：同 IP 5 次失败锁定 5 分钟；锁定事件写 `audit_log` 与 DuckDB。
 - 无账号体系：不存在注册、多用户、权限角色、找回密码。忘记密码通过服务器本地执行 `python cli.py reset-password` 重置。

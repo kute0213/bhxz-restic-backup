@@ -79,12 +79,13 @@ class SchedulerService:
                     (task_id, True),
                     timezone,
                 )
-            desired[f"check:{task_id}"] = (
-                task["verify"]["check_cron"],
-                self._trigger_check,
-                (task_id, task["verify"].get("read_data_subset")),
-                timezone,
-            )
+            if task["verify"].get("check_enabled", True):
+                desired[f"check:{task_id}"] = (
+                    task["verify"]["check_cron"],
+                    self._trigger_check,
+                    (task_id, task["verify"].get("read_data_subset")),
+                    timezone,
+                )
             if task["verify"]["restore_test_cron_enabled"]:
                 desired[f"restoretest:{task_id}"] = (
                     task["verify"]["restore_test_cron"],

@@ -8,13 +8,20 @@ from app.core.command import ResticContext
 
 def run_forget(
     ctx: ResticContext,
-    keep_daily: int,
-    keep_weekly: int,
-    keep_monthly: int,
-    keep_tag_full: bool,
+    policy: dict,
     timeout_seconds: int | None = None,
 ) -> tuple[runner.CommandResult, list[dict]]:
-    argv = command.forget_argv(ctx, keep_daily, keep_weekly, keep_monthly, keep_tag_full)
+    argv = command.forget_argv(
+        ctx,
+        keep_last=int(policy.get("keep_last") or 0),
+        keep_hourly=int(policy.get("keep_hourly") or 0),
+        keep_daily=int(policy.get("keep_daily") or 0),
+        keep_weekly=int(policy.get("keep_weekly") or 0),
+        keep_monthly=int(policy.get("keep_monthly") or 0),
+        keep_yearly=int(policy.get("keep_yearly") or 0),
+        keep_within=policy.get("keep_within") or None,
+        keep_tag_full=bool(policy.get("keep_tag_full", True)),
+    )
     result = runner.run(argv, timeout_seconds=timeout_seconds or 3600)
     removed = parser.parse_forget_output(result.stdout) if result.exit_code == 0 else []
     return result, removed

@@ -12,6 +12,31 @@
 
 ---
 
+## [0.3.0] - 2026-12-20
+
+### Changed
+- **面板整体换肤**：由深色改为「白色 + 深灰」设计语言 —— 白色内容区、深灰侧边栏、深灰主操作按钮、MCSM 风格卡片与胶囊状态；新增弹窗进入动画与浅色滚动条。
+- **登录页重做**：居中弹窗式布局，**只需输入管理员密码**（账号固定 `admin`），失败自动聚焦并提示；接口 `/api/auth/login` 的 `username` 变为可选。
+
+### Added
+- 任务配置新增 12 项可调控件并全部接入 restic：
+  - `host`：按任务覆盖 `--host`；
+  - `backup.compression`：`auto/max/off`；
+  - `backup.one_file_system`、`backup.exclude_caches`；
+  - `backup.exclude_larger`（`--exclude-larger-than`）；
+  - `backup.exclude_if_present`（可多个标记文件）；
+  - `backup.read_concurrency`（0 = restic 默认）；
+  - `backup.skip_if_unchanged`；
+  - `retention.keep_last`、`keep_hourly`、`keep_yearly`、`keep_within`；
+  - `verify.check_enabled`（关闭结构校验计划）；
+  - `notify.on_success`（成功也发汇总邮件）。
+- 任务表单新增「备份参数」卡片；保留策略、校验、告警区块补齐新字段；任务详情页展示快照主机、备份参数摘要与完整保留规则。
+
+### Docs
+- `docs/CONFIG.md` 更新任务样例与字段表；`docs/API.md` 登录请求体改为 `{password}`；`docs/README.md`、`docs/SECURITY.md`、`docs/VERIFICATION.md` 同步「只输密码」。
+
+---
+
 ## [0.2.1] - 2026-12-20
 
 ### Added

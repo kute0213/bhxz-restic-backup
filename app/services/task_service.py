@@ -18,6 +18,9 @@ if TYPE_CHECKING:  # pragma: no cover
 ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{1,39}$")
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 SUBSET_PATTERN = re.compile(r"^(\d+(\.\d+)?%|\d+/\d+|\d+(\.\d+)?[kKmMgGtT])$")
+SIZE_PATTERN = re.compile(r"^\d+(\.\d+)?[kKmMgGtT](i?[bB])?$")
+DURATION_PATTERN = re.compile(r"^\d+[hdwmy]$")
+COMPRESSION_MODES = ("auto", "max", "off")
 RESERVED_TAGS = {"full"}
 
 
@@ -229,6 +232,38 @@ class TaskService:
             if re.search(r"\s", tag):
                 raise TaskError(f"标签不能包含空格：{tag}", "tags")
 
+        host_raw = raw.get("host")
+        host = str(host_raw).strip() if host_raw not in (None, "") else None
+        if host:
+            host = _as_str(host, "host", max_len=120)
+            if re.search(r"\s", host):
+                raise TaskError("主机标识不能包含空白字符", "host")
+
+        backup_raw = raw.get("backup") or {}
+        compression = str(backup_raw.get("compression") or "auto").strip().lower()
+        if compression not in COMPRESSION_MODES:
+            raise TaskError("backup.compression 只能是 auto / max / off", "backup.compression")
+        exclude_larger = str(backup_raw.get("exclude_larger") or "").strip() or None
+        if exclude_larger and not SIZE_PATTERN.match(exclude_larger):
+            raise TaskError("backup.exclude_larger 格式应形如 50M、2G、512K", "backup.exclude_larger")
+        exclude_if_present = _str_list(backup_raw.get("exclude_if_present"), "backup.exclude_if_present")
+        for marker in exclude_if_present:
+            if "/" in marker or "\\" in marker:
+                raise TaskError(
+                    f"backup.exclude_if_present 只能是文件名：{marker}", "backup.exclude_if_present"
+                )
+        backup = {
+            "compression": compression,
+            "one_file_system": _as_bool(backup_raw.get("one_file_system"), False),
+            "exclude_caches": _as_bool(backup_raw.get("exclude_caches"), False),
+            "exclude_larger": exclude_larger,
+            "exclude_if_present": exclude_if_present,
+            "read_concurrency": _as_int(
+                backup_raw.get("read_concurrency", 0), "backup.read_concurrency", 0, 64
+            ),
+            "skip_if_unchanged": _as_bool(backup_raw.get("skip_if_unchanged"), False),
+        }
+
         schedule = raw.get("schedule") or {}
         cron = _as_str(schedule.get("cron"), "schedule.cron", max_len=120)
         try:
@@ -250,18 +285,37 @@ class TaskService:
                 raise TaskError(str(exc), "full_backup.cron") from None
 
         retention_raw = raw.get("retention") or {}
+        keep_within = str(retention_raw.get("keep_within") or "").strip() or None
+        if keep_within and not DURATION_PATTERN.match(keep_within):
+            raise TaskError("retention.keep_within 格式应形如 30d、12h、2y", "retention.keep_within")
         retention = {
-            "keep_daily": _as_int(retention_raw.get("keep_daily", 7), "retention.keep_daily", 0, 365),
-            "keep_weekly": _as_int(retention_raw.get("keep_weekly", 4), "retention.keep_weekly", 0, 365),
-            "keep_monthly": _as_int(retention_raw.get("keep_monthly", 6), "retention.keep_monthly", 0, 365),
+            "keep_last": _as_int(retention_raw.get("keep_last", 0), "retention.keep_last", 0, 3650),
+            "keep_hourly": _as_int(retention_raw.get("keep_hourly", 0), "retention.keep_hourly", 0, 8760),
+            "keep_daily": _as_int(retention_raw.get("keep_daily", 7), "retention.keep_daily", 0, 3650),
+            "keep_weekly": _as_int(retention_raw.get("keep_weekly", 4), "retention.keep_weekly", 0, 3650),
+            "keep_monthly": _as_int(retention_raw.get("keep_monthly", 6), "retention.keep_monthly", 0, 3650),
+            "keep_yearly": _as_int(retention_raw.get("keep_yearly", 0), "retention.keep_yearly", 0, 100),
+            "keep_within": keep_within,
             "keep_tag_full": _as_bool(retention_raw.get("keep_tag_full"), True),
             "auto_prune": _as_bool(retention_raw.get("auto_prune"), True),
         }
-        if not any(retention[key] for key in ("keep_daily", "keep_weekly", "keep_monthly")):
-            raise TaskError("保留数量不能全部为 0", "retention.keep_daily")
+        keep_counts = (
+            retention["keep_last"],
+            retention["keep_hourly"],
+            retention["keep_daily"],
+            retention["keep_weekly"],
+            retention["keep_monthly"],
+            retention["keep_yearly"],
+        )
+        if not any(keep_counts) and not keep_within:
+            raise TaskError(
+                "保留策略至少需要一条规则（keep_last/hourly/daily/weekly/monthly/yearly 或 keep_within）",
+                "retention.keep_daily",
+            )
 
         verify_raw = raw.get("verify") or {}
         verify = {
+            "check_enabled": _as_bool(verify_raw.get("check_enabled"), True),
             "check_cron": str(verify_raw.get("check_cron") or "0 5 * * 6"),
             "restore_test_cron": str(verify_raw.get("restore_test_cron") or "0 6 1 * *"),
             "restore_test_cron_enabled": _as_bool(verify_raw.get("restore_test_cron_enabled"), False),
@@ -287,6 +341,7 @@ class TaskService:
         notify = {
             "enabled": _as_bool(notify_raw.get("enabled"), True),
             "min_level": min_level,
+            "on_success": _as_bool(notify_raw.get("on_success"), False),
             "extra_recipients": extra_recipients,
         }
 
@@ -333,6 +388,8 @@ class TaskService:
             "source_paths": sources,
             "exclude_patterns": excludes,
             "tags": tags,
+            "host": host,
+            "backup": backup,
             "schedule": {"cron": cron, "timezone": timezone},
             "full_backup": {"enabled": full_enabled, "cron": full_cron},
             "retention": retention,
@@ -415,6 +472,7 @@ def _join(base: str, child: str) -> str:
 def _fingerprint(task: dict) -> str:
     keys = ("name", "enabled", "repository", "password_file", "source_paths", "exclude_patterns", "tags")
     payload = "|".join(str(task.get(key)) for key in keys)
+    payload += str(task.get("host")) + str(task.get("backup"))
     payload += str(task.get("schedule")) + str(task.get("retention")) + str(task.get("verify"))
     payload += str(task.get("full_backup")) + str(task.get("notify"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:32]
@@ -431,6 +489,8 @@ def _to_file_dict(task: dict) -> dict:
         "source_paths": list(task["source_paths"]),
         "exclude_patterns": list(task["exclude_patterns"]),
         "tags": list(task["tags"]),
+        "host": task.get("host"),
+        "backup": dict(task.get("backup") or {}),
         "schedule": {
             "cron": task["schedule"]["cron"],
             "timezone": task["schedule"]["timezone"],

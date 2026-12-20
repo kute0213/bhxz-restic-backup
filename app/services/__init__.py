@@ -78,12 +78,13 @@ class Services:
 
     def restic_context(self, task: dict) -> ResticContext:
         restic_cfg = self.app_config.get("restic", {})
+        backup_cfg = task.get("backup") or {}
         return ResticContext(
             executable=restic_cfg.get("executable") or "restic",
             repository=task["repository_effective"],
             password_file=task["password_file_effective"],
-            host=self.app_config["app"].get("hostname") or "backup-host",
-            compression=restic_cfg.get("default_compression") or "auto",
+            host=task.get("host") or self.app_config["app"].get("hostname") or "backup-host",
+            compression=backup_cfg.get("compression") or restic_cfg.get("default_compression") or "auto",
             use_fs_snapshot=bool(restic_cfg.get("use_fs_snapshot", True)),
             timeout_seconds=int(self.app_config["app"].get("task_timeout_minutes", 360)) * 60,
             cache_dir=str(settings.RESTIC_CACHE_DIR),

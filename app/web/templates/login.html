@@ -7,45 +7,49 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='css/tokens.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/base.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/components.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/pages.css') }}">
 </head>
 <body class="login-body">
-  <div class="login-wrap">
-    <div class="login-card">
-      <div class="brand login-brand">
-        <span class="brand-mark">RB</span>
-        <div class="brand-text">
-          <strong>Restic 备份面板</strong>
-          <span class="brand-sub">v{{ version }}</span>
-        </div>
+  <div class="login-modal" role="dialog" aria-modal="true" aria-labelledby="login-title">
+    <div class="login-head">
+      <span class="brand-mark">RB</span>
+      <div class="login-title">
+        <strong id="login-title">Restic 备份面板</strong>
+        <span>管理员控制台</span>
       </div>
-      <p class="dim login-hint">请输入管理员密码进入控制台</p>
+      <span class="login-ver">v{{ version }}</span>
+    </div>
+    <div class="login-inner">
+      <p class="login-hint">请输入管理员密码以进入面板</p>
       <form id="login-form" autocomplete="off">
         <label class="field">
-          <span>管理员账号</span>
-          <input class="input" name="username" value="admin" readonly>
-        </label>
-        <label class="field">
-          <span>密码</span>
-          <input class="input" type="password" name="password" id="login-password" autofocus required>
+          <span>管理员密码</span>
+          <input class="input" type="password" name="password" id="login-password"
+                 autocomplete="current-password" autofocus required>
         </label>
         <button class="btn btn-primary btn-block" type="submit">进入面板</button>
         <p class="form-error" id="login-error"></p>
       </form>
+      <p class="login-foot">
+        账号固定为 admin。忘记密码时，请在服务器执行<br>
+        <span class="mono">python cli.py reset-password</span> 重置。
+      </p>
     </div>
   </div>
   <script type="module">
     import { api } from "{{ url_for('static', filename='js/api.js') }}";
     const form = document.getElementById("login-form");
     const error = document.getElementById("login-error");
+    const password = document.getElementById("login-password");
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       error.textContent = "";
-      const data = Object.fromEntries(new FormData(form).entries());
       try {
-        await api.post("/api/auth/login", data);
+        await api.post("/api/auth/login", { password: password.value });
         location.replace({{ (next or '/') | tojson }});
       } catch (err) {
         error.textContent = err.message || "登录失败";
+        password.select();
       }
     });
   </script>

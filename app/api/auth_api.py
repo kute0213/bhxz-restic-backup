@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from flask import Blueprint, request
 
+from app import settings
 from app.api.common import ApiError, audit, body, login_required, ok
 from app.security import auth
 
@@ -24,7 +25,7 @@ def status():
 @bp.post("/login")
 def login():
     data = body()
-    username = str(data.get("username") or "").strip()
+    username = str(data.get("username") or "").strip() or settings.ADMIN_USERNAME
     password = str(data.get("password") or "")
     ip = request.remote_addr or "unknown"
 
@@ -35,7 +36,7 @@ def login():
     if not auth.verify_login(username, password):
         auth.throttle.fail(ip)
         audit("auth.login_failed", username)
-        raise ApiError("UNAUTHENTICATED", "用户名或密码错误", 401)
+        raise ApiError("UNAUTHENTICATED", "管理员密码错误", 401)
 
     auth.throttle.success(ip)
     auth.login_session(username)

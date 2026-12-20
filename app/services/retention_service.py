@@ -39,13 +39,7 @@ class RetentionService:
             retention = task["retention"]
             with TaskLock(task_id, wait=300):
                 dao.update_run(run_id, status="running", started_at=now_iso())
-                result, removed = core_forget.run_forget(
-                    ctx,
-                    retention["keep_daily"],
-                    retention["keep_weekly"],
-                    retention["keep_monthly"],
-                    retention["keep_tag_full"],
-                )
+                result, removed = core_forget.run_forget(ctx, retention)
                 if result.exit_code != 0:
                     raise errors.classify(result.exit_code, result.stderr, result.stdout)
                 removed_ids = [item.get("short_id") or item.get("id") for item in removed]

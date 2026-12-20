@@ -49,7 +49,19 @@ def cat_config_argv(ctx: ResticContext) -> list[str]:
     return base(ctx) + ["cat", "config"]
 
 
-def backup_argv(ctx: ResticContext, paths: list[str], tags: list[str], excludes: list[str]) -> list[str]:
+def backup_argv(
+    ctx: ResticContext,
+    paths: list[str],
+    tags: list[str],
+    excludes: list[str],
+    *,
+    one_file_system: bool = False,
+    exclude_caches: bool = False,
+    exclude_larger: str | None = None,
+    exclude_if_present: list[str] | None = None,
+    read_concurrency: int = 0,
+    skip_if_unchanged: bool = False,
+) -> list[str]:
     argv = base(ctx) + ["--json", "backup", *paths]
     if ctx.windows_snapshot_enabled():
         argv.append("--use-fs-snapshot")
@@ -58,6 +70,18 @@ def backup_argv(ctx: ResticContext, paths: list[str], tags: list[str], excludes:
         argv += ["--tag", tag]
     for pattern in excludes:
         argv += ["--exclude", pattern]
+    if one_file_system:
+        argv.append("--one-file-system")
+    if exclude_caches:
+        argv.append("--exclude-caches")
+    if exclude_larger:
+        argv += ["--exclude-larger-than", exclude_larger]
+    for name in exclude_if_present or []:
+        argv += ["--exclude-if-present", name]
+    if read_concurrency and read_concurrency > 0:
+        argv += ["--read-concurrency", str(int(read_concurrency))]
+    if skip_if_unchanged:
+        argv.append("--skip-if-unchanged")
     argv += ["--compression", ctx.compression, f"--verbose={ctx.verbose}"]
     return argv
 
@@ -72,21 +96,30 @@ def stats_argv(ctx: ResticContext, mode: str = "restore-size") -> list[str]:
 
 def forget_argv(
     ctx: ResticContext,
-    keep_daily: int,
-    keep_weekly: int,
-    keep_monthly: int,
-    keep_tag_full: bool,
+    *,
+    keep_last: int = 0,
+    keep_hourly: int = 0,
+    keep_daily: int = 7,
+    keep_weekly: int = 0,
+    keep_monthly: int = 0,
+    keep_yearly: int = 0,
+    keep_within: str | None = None,
+    keep_tag_full: bool = True,
 ) -> list[str]:
-    argv = base(ctx) + [
-        "--json",
-        "forget",
-        "--keep-daily",
-        str(int(keep_daily)),
-        "--keep-weekly",
-        str(int(keep_weekly)),
-        "--keep-monthly",
-        str(int(keep_monthly)),
-    ]
+    argv = base(ctx) + ["--json", "forget"]
+    rules = (
+        ("--keep-last", keep_last),
+        ("--keep-hourly", keep_hourly),
+        ("--keep-daily", keep_daily),
+        ("--keep-weekly", keep_weekly),
+        ("--keep-monthly", keep_monthly),
+        ("--keep-yearly", keep_yearly),
+    )
+    for flag, value in rules:
+        if int(value) > 0:
+            argv += [flag, str(int(value))]
+    if keep_within:
+        argv += ["--keep-within", keep_within]
     if keep_tag_full:
         argv += ["--keep-tag", "full"]
     return argv

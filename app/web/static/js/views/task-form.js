@@ -71,16 +71,31 @@ export function initTaskForm(root, params = {}) {
     $("#f-excludes", root).value = (task.exclude_patterns || []).join("\n");
     $("#f-tags", root).value = (task.tags || []).join(", ");
 
+    const backup = task.backup || {};
+    $("#f-host", root).value = task.host || "";
+    $("#f-compression", root).value = backup.compression || "auto";
+    $("#f-read-concurrency", root).value = backup.read_concurrency ?? 0;
+    $("#f-exclude-larger", root).value = backup.exclude_larger || "";
+    $("#f-exclude-if-present", root).value = (backup.exclude_if_present || []).join("\n");
+    $("#f-one-file-system", root).checked = !!backup.one_file_system;
+    $("#f-exclude-caches", root).checked = !!backup.exclude_caches;
+    $("#f-skip-if-unchanged", root).checked = !!backup.skip_if_unchanged;
+
     writeSched(schedEls.schedule, task.schedule?.cron || "0 3 * * *");
     $("#f-full-enabled", root).checked = !!task.full_backup?.enabled;
     writeSched(schedEls.full, task.full_backup?.cron || "0 4 * * 0");
 
+    $("#f-keep-last", root).value = task.retention?.keep_last ?? 0;
+    $("#f-keep-hourly", root).value = task.retention?.keep_hourly ?? 0;
     $("#f-keep-daily", root).value = task.retention?.keep_daily ?? 7;
     $("#f-keep-weekly", root).value = task.retention?.keep_weekly ?? 4;
     $("#f-keep-monthly", root).value = task.retention?.keep_monthly ?? 6;
+    $("#f-keep-yearly", root).value = task.retention?.keep_yearly ?? 0;
+    $("#f-keep-within", root).value = task.retention?.keep_within || "";
     $("#f-keep-tag-full", root).checked = task.retention?.keep_tag_full ?? true;
     $("#f-auto-prune", root).checked = task.retention?.auto_prune ?? true;
 
+    $("#f-check-enabled", root).checked = task.verify?.check_enabled ?? true;
     writeSched(schedEls.verify, task.verify?.check_cron || "0 5 * * 6");
     writeSched(schedEls.restoretest, task.verify?.restore_test_cron || "0 6 1 * *");
     $("#f-restore-test-enabled", root).checked = !!task.verify?.restore_test_cron_enabled;
@@ -89,6 +104,7 @@ export function initTaskForm(root, params = {}) {
 
     $("#f-notify-enabled", root).checked = task.notify?.enabled ?? true;
     $("#f-notify-level", root).value = task.notify?.min_level || "error";
+    $("#f-notify-success", root).checked = !!task.notify?.on_success;
     $("#f-notify-extra", root).value = (task.notify?.extra_recipients || []).join(", ");
 
     $("#form-title", root).textContent = `编辑任务 · ${task.name}`;
@@ -109,16 +125,31 @@ export function initTaskForm(root, params = {}) {
       source_paths: lines($("#f-sources", root).value),
       exclude_patterns: lines($("#f-excludes", root).value),
       tags: commas($("#f-tags", root).value),
+      host: $("#f-host", root).value.trim() || null,
+      backup: {
+        compression: $("#f-compression", root).value,
+        read_concurrency: Number($("#f-read-concurrency", root).value || 0),
+        exclude_larger: $("#f-exclude-larger", root).value.trim() || null,
+        exclude_if_present: lines($("#f-exclude-if-present", root).value),
+        one_file_system: $("#f-one-file-system", root).checked,
+        exclude_caches: $("#f-exclude-caches", root).checked,
+        skip_if_unchanged: $("#f-skip-if-unchanged", root).checked,
+      },
       schedule: { cron: readSched(schedEls.schedule), timezone },
       full_backup: { enabled: $("#f-full-enabled", root).checked, cron: readSched(schedEls.full) },
       retention: {
+        keep_last: Number($("#f-keep-last", root).value || 0),
+        keep_hourly: Number($("#f-keep-hourly", root).value || 0),
         keep_daily: Number($("#f-keep-daily", root).value || 0),
         keep_weekly: Number($("#f-keep-weekly", root).value || 0),
         keep_monthly: Number($("#f-keep-monthly", root).value || 0),
+        keep_yearly: Number($("#f-keep-yearly", root).value || 0),
+        keep_within: $("#f-keep-within", root).value.trim() || null,
         keep_tag_full: $("#f-keep-tag-full", root).checked,
         auto_prune: $("#f-auto-prune", root).checked,
       },
       verify: {
+        check_enabled: $("#f-check-enabled", root).checked,
         check_cron: readSched(schedEls.verify),
         restore_test_cron: readSched(schedEls.restoretest),
         restore_test_cron_enabled: $("#f-restore-test-enabled", root).checked,
@@ -128,6 +159,7 @@ export function initTaskForm(root, params = {}) {
       notify: {
         enabled: $("#f-notify-enabled", root).checked,
         min_level: $("#f-notify-level", root).value,
+        on_success: $("#f-notify-success", root).checked,
         extra_recipients: commas($("#f-notify-extra", root).value),
       },
     };

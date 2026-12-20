@@ -60,7 +60,7 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/auth/status` | 返回 `{authenticated, username, must_change_password}` |
-| POST | `/api/auth/login` | body `{username, password}`；成功返回 204 并下发 Cookie |
+| POST | `/api/auth/login` | body `{password}`（`username` 可省略，固定为 `admin`）；成功返回 200 并下发 Cookie |
 | POST | `/api/auth/logout` | 注销会话 |
 | POST | `/api/auth/password` | body `{old_password, new_password}`；成功后强制重新登录 |
 

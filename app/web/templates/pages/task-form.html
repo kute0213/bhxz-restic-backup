@@ -74,6 +74,52 @@
     </section>
 
     <section class="card">
+      <header class="card-head"><h2>备份参数</h2></header>
+      <div class="card-body form-body">
+        <div class="field-row">
+          <label class="field">
+            <span>快照主机标识（--host）</span>
+            <input class="input mono" id="f-host" placeholder="留空使用系统主机名">
+          </label>
+          <label class="field">
+            <span>压缩级别</span>
+            <select class="input" id="f-compression">
+              <option value="auto">auto（推荐）</option>
+              <option value="max">max（更省空间，更慢）</option>
+              <option value="off">off（不压缩）</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>读取并发度</span>
+            <input class="input" type="number" id="f-read-concurrency" min="0" max="64" value="0">
+            <small class="dim">0 = 使用 restic 默认值</small>
+          </label>
+          <label class="field">
+            <span>跳过超过该大小的文件</span>
+            <input class="input mono" id="f-exclude-larger" placeholder="50M">
+            <small class="dim">--exclude-larger-than，留空不限制</small>
+          </label>
+        </div>
+        <label class="field">
+          <span>缓存/临时标记文件（每行一个，命中则跳过该目录）</span>
+          <textarea class="input mono" id="f-exclude-if-present" rows="2" placeholder=".nobackup"></textarea>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="f-one-file-system">
+          <span>不跨文件系统（--one-file-system，挂载点内部不再进入）</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="f-exclude-caches">
+          <span>跳过带 CACHEDIR.TAG 的缓存目录（--exclude-caches）</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="f-skip-if-unchanged">
+          <span>内容无变化时跳过生成快照（--skip-if-unchanged）</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="card">
       <header class="card-head"><h2>计划</h2></header>
       <div class="card-body form-body">
         <div class="sched" data-sched="schedule">
@@ -130,9 +176,17 @@
       <header class="card-head"><h2>保留策略</h2></header>
       <div class="card-body form-body">
         <div class="field-row">
-          <label class="field"><span>保留每日快照</span><input class="input" type="number" id="f-keep-daily" value="7" min="0" max="365"></label>
-          <label class="field"><span>保留每周快照</span><input class="input" type="number" id="f-keep-weekly" value="4" min="0" max="365"></label>
-          <label class="field"><span>保留每月快照</span><input class="input" type="number" id="f-keep-monthly" value="6" min="0" max="365"></label>
+          <label class="field"><span>保留最近 N 个</span><input class="input" type="number" id="f-keep-last" value="0" min="0" max="3650"></label>
+          <label class="field"><span>保留每小时</span><input class="input" type="number" id="f-keep-hourly" value="0" min="0" max="8760"></label>
+          <label class="field"><span>保留每日快照</span><input class="input" type="number" id="f-keep-daily" value="7" min="0" max="3650"></label>
+          <label class="field"><span>保留每周快照</span><input class="input" type="number" id="f-keep-weekly" value="4" min="0" max="3650"></label>
+          <label class="field"><span>保留每月快照</span><input class="input" type="number" id="f-keep-monthly" value="6" min="0" max="3650"></label>
+          <label class="field"><span>保留每年</span><input class="input" type="number" id="f-keep-yearly" value="0" min="0" max="100"></label>
+          <label class="field">
+            <span>保留最近时间窗口</span>
+            <input class="input mono" id="f-keep-within" placeholder="30d">
+            <small class="dim">--keep-within，如 30d / 12h / 2y，留空不启用</small>
+          </label>
         </div>
         <label class="check">
           <input type="checkbox" id="f-keep-tag-full" checked>
@@ -148,6 +202,10 @@
     <section class="card">
       <header class="card-head"><h2>校验</h2></header>
       <div class="card-body form-body">
+        <label class="check">
+          <input type="checkbox" id="f-check-enabled" checked>
+          <span>按计划执行结构校验（restic check）</span>
+        </label>
         <div class="sched" data-sched="verify" data-default="0 5 * * 6">
           <select class="input" data-role="mode">
             <option value="daily">每天</option>
@@ -207,6 +265,10 @@
         <label class="check">
           <input type="checkbox" id="f-notify-enabled" checked>
           <span>任务失败时发送邮件（SMTP 在设置页配置）</span>
+        </label>
+        <label class="check">
+          <input type="checkbox" id="f-notify-success">
+          <span>备份成功也发送一封汇总邮件</span>
         </label>
         <div class="field-row">
           <label class="field">

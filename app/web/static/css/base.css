@@ -72,8 +72,9 @@ p {
 .sidebar {
   width: var(--sidebar-width);
   flex: 0 0 var(--sidebar-width);
-  background: var(--bg-elevated);
-  border-right: 1px solid var(--border);
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--sidebar-border);
+  color: var(--sidebar-text);
   display: flex;
   flex-direction: column;
   padding: var(--gap-lg) var(--gap) var(--gap-lg);
@@ -96,12 +97,12 @@ p {
   width: 32px;
   height: 32px;
   border-radius: var(--radius);
-  background: var(--primary-soft);
-  color: var(--primary);
+  background: #ffffff;
+  color: #1b1d21;
   font-family: var(--font-mono);
   font-weight: 700;
   font-size: 13px;
-  border: 1px solid rgba(63, 208, 138, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.16);
 }
 
 .brand-text {
@@ -112,10 +113,11 @@ p {
 
 .brand-text strong {
   font-size: 13.5px;
+  color: #ffffff;
 }
 
 .brand-sub {
-  color: var(--text-muted);
+  color: var(--sidebar-dim);
   font-size: 11px;
   font-family: var(--font-mono);
 }
@@ -132,21 +134,25 @@ p {
   gap: 10px;
   padding: 8px 10px;
   border-radius: var(--radius);
-  color: var(--text-dim);
+  color: var(--sidebar-dim);
   font-size: 13px;
   border: 1px solid transparent;
   transition: background 0.12s ease, color 0.12s ease;
 }
 
 .nav a:hover {
-  background: var(--surface);
-  color: var(--text);
+  background: var(--sidebar-active);
+  color: var(--sidebar-text);
 }
 
 .nav a.active {
-  background: var(--primary-soft);
-  border-color: rgba(63, 208, 138, 0.22);
-  color: var(--primary);
+  background: var(--sidebar-active);
+  border-color: var(--sidebar-border);
+  color: #ffffff;
+}
+
+.nav a.active .nav-icon {
+  opacity: 1;
 }
 
 .nav-icon {
@@ -158,7 +164,7 @@ p {
 
 .nav-sep {
   height: 1px;
-  background: var(--border);
+  background: var(--sidebar-border);
   margin: var(--gap) 4px;
 }
 
@@ -168,7 +174,25 @@ p {
   flex-direction: column;
   gap: 6px;
   padding: var(--gap) var(--gap-sm) 0;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--sidebar-border);
+}
+
+.sidebar-foot .dim {
+  color: var(--sidebar-dim);
+}
+
+.sidebar-foot strong {
+  color: #ffffff;
+  font-size: 13px;
+}
+
+.sidebar-foot .btn-ghost {
+  border-color: var(--sidebar-border);
+  color: var(--sidebar-text);
+}
+
+.sidebar-foot .btn-ghost:hover {
+  background: var(--sidebar-active);
 }
 
 .main {
@@ -233,7 +257,7 @@ p {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--surface-3);
+  background: var(--border-strong);
   border-radius: 6px;
   border: 2px solid var(--bg);
 }

@@ -79,7 +79,7 @@ Get-ChildItem D:\testdata -Recurse -Force |
 
 ## 阶段 3：本系统跑同一目录
 
-1. 启动面板：`python cli.py serve`，浏览器打开 `http://127.0.0.1:8000`，用 `admin / admin1324` 登录并立即改密。
+1. 启动面板：`python cli.py serve`，浏览器打开 `http://127.0.0.1:8000`，输入管理员密码 `admin1324`（登录页只输密码）登录并立即改密。
 2. 「设置 → 存储」把统一备份位置设为 `D:/verify/sys-root`，确认面板显示可写、剩余空间正常。
 3. 新建任务：
    - `id`: `verify-test`

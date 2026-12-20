@@ -27,6 +27,8 @@ class AlertService:
         status = run.get("status")
         kind = run.get("kind")
         if status == "success":
+            if kind in ("backup", "full") and (task.get("notify") or {}).get("on_success"):
+                self._notify_success(run, task)
             return
         level = "error"
         if status == "partial" or kind in ("forget", "prune"):
@@ -34,6 +36,14 @@ class AlertService:
         subject = self._subject(run, task, level)
         body = self._body(run, task)
         self.dispatch(level, task["id"], run.get("id"), subject, body, task)
+
+    def _notify_success(self, run: dict, task: dict) -> None:
+        snapshot = str(run.get("snapshot_id") or "")[:8]
+        subject = f"[备份完成] {task['name']}" + (f" - 快照 {snapshot}" if snapshot else "")
+        body = self._body(run, task)
+        self.dispatch(
+            "info", task["id"], run.get("id"), subject, body, task, ignore_min_level=True
+        )
 
     def disk_warning(self, task: dict, percent: float) -> None:
         subject = f"[磁盘预警] {task['name']} - 备份盘剩余 {percent:.1f}%"
@@ -61,6 +71,7 @@ class AlertService:
         subject: str,
         body: str,
         task: dict | None = None,
+        ignore_min_level: bool = False,
     ) -> None:
         alerts_cfg = self.services.app_config.get("alerts", {})
         if not alerts_cfg.get("enabled", True):
@@ -68,7 +79,7 @@ class AlertService:
             return
 
         min_level = str((task or {}).get("notify", {}).get("min_level") or alerts_cfg.get("min_level") or "error")
-        if LEVEL_RANK.get(level, 2) < LEVEL_RANK.get(min_level, 2):
+        if not ignore_min_level and LEVEL_RANK.get(level, 2) < LEVEL_RANK.get(min_level, 2):
             return
         if task is not None and not task.get("notify", {}).get("enabled", True):
             return

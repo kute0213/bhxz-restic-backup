@@ -13,11 +13,24 @@ def run_backup(
     paths: list[str],
     tags: list[str],
     excludes: list[str],
+    options: dict | None = None,
     on_progress=None,
     timeout_seconds: int | None = None,
     cancel_event: threading.Event | None = None,
 ) -> tuple[runner.CommandResult, parser.BackupParser]:
-    argv = command.backup_argv(ctx, paths, tags, excludes)
+    options = options or {}
+    argv = command.backup_argv(
+        ctx,
+        paths,
+        tags,
+        excludes,
+        one_file_system=bool(options.get("one_file_system")),
+        exclude_caches=bool(options.get("exclude_caches")),
+        exclude_larger=options.get("exclude_larger") or None,
+        exclude_if_present=list(options.get("exclude_if_present") or []),
+        read_concurrency=int(options.get("read_concurrency") or 0),
+        skip_if_unchanged=bool(options.get("skip_if_unchanged")),
+    )
     parsed = parser.BackupParser()
 
     def handle_line(line: str) -> None:
