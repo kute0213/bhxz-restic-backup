@@ -249,9 +249,12 @@
 ```json
 {
   "smtp": {"host": "smtp.exmail.qq.com", "port": 465, "security": "ssl", "username": "backup@example.com", "password": "******", "from_addr": "backup@example.com", "from_name": "备份系统"},
-  "alerts": {"enabled": true, "recipients": ["ops@example.com"], "min_level": "error", "cooldown_minutes": 30}
+  "alerts": {"enabled": true, "recipients": ["ops@example.com"], "min_level": "error", "on_success": false, "cooldown_minutes": 30},
+  "system": {"hostname": "SRV-BACKUP-01", "max_concurrent_tasks": 4}
 }
 ```
+
+`system.max_concurrent_tasks` 取值 1~16，保存后立即调整并发闸门与线程池，正在执行的备份不受影响（非法值返回 422）。
 
 修改统一备份位置：
 

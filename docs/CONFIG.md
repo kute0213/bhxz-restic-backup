@@ -13,7 +13,7 @@ app:
   hostname: "SRV-BACKUP-01"        # 写入快照 --host，跨机区分用
   timezone: "Asia/Shanghai"
   secret_key_file: "data/cache/secret.key"   # 会话与字段加密密钥，首次启动自动生成
-  max_concurrent_tasks: 2          # 同时运行的 restic 任务数
+  max_concurrent_tasks: 2          # 最大并发备份数（1~16，设置页可改，保存后立即生效）
   task_timeout_minutes: 360        # 单次命令超时
   admin_username: "admin"
   # 管理员密码哈希存 SQLite settings，不写在此文件
@@ -62,7 +62,7 @@ logging:
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `app.hostname` | str | 是 | 快照 host 标识，建议用计算机名 |
-| `app.max_concurrent_tasks` | int | 是 | 1~8，超过磁盘 IO 能力会拖慢备份 |
+| `app.max_concurrent_tasks` | int | 是 | 1~16，最大并发备份数；设置页或 `settings set system.max_concurrent_tasks` 修改后立即调整并发闸门与线程池，运行中的备份不受影响 |
 | `restic.use_fs_snapshot` | bool | 是 | Windows 上必须 true，false 仅用于排障 |
 | `alerts.disk_free_*` | int | 是 | 磁盘水位告警与阻断阈值 |
 | `alerts.on_success` | bool | 是 | 是否发送成功汇总邮件（全局，任务内不再配置） |
@@ -247,6 +247,7 @@ password_file_effective = task.password_file  or  <passwords_root>/<task.id>.key
 | `smtp.from_name` | 发件人显示名 | 否 |
 | `alert.recipients` | 收件人列表（数组），**全局唯一来源** | 否 |
 | `system.hostname_override` | 覆盖 app.yaml 的主机名 | 否 |
+| `system.max_concurrent_tasks` | 最大并发备份数（写回 `app.yaml`，立即生效） | 否 |
 | `storage.backup_root` | 统一备份位置读写入口，**实际写回 `app.yaml`** | 否 |
 
 `data/cache/secret.key` 首次启动自动生成，用于 Fernet 与 Flask session。**该文件丢失将导致 SMTP 口令无法解密**，需重新填写；会话失效不影响任务。

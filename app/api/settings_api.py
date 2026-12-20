@@ -85,6 +85,21 @@ def update_settings():
             config.setdefault("app", {})["hostname"] = str(system["hostname"]).strip()
             config_store.save_app_config(config)
             svc.reload_all(force=True)
+        if "max_concurrent_tasks" in system:
+            try:
+                concurrency = int(system["max_concurrent_tasks"])
+            except (TypeError, ValueError):
+                raise ApiError(
+                    "VALIDATION_FAILED", "最大并发备份数必须是整数", 422, "system.max_concurrent_tasks"
+                ) from None
+            if concurrency < 1 or concurrency > 16:
+                raise ApiError(
+                    "VALIDATION_FAILED", "最大并发备份数必须在 1~16 之间", 422, "system.max_concurrent_tasks"
+                )
+            config = config_store.load_app_config()
+            config.setdefault("app", {})["max_concurrent_tasks"] = concurrency
+            config_store.save_app_config(config)
+            svc.reload_all(force=True)
 
     audit("settings.update")
     return ok({"saved": True})

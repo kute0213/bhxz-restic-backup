@@ -113,22 +113,52 @@ def _unlock_file(fh) -> None:
 
 
 class ConcurrencyGate:
-    """全局并发闸门。"""
+    """全局并发闸门：支持运行时调整上限（设置页修改最大并发备份数）。
+
+    用条件变量实现而不是信号量，这样 resize 时可以立即唤醒等待者，
+    不会出现旧信号量被替换后等待线程永久阻塞的问题。
+    """
 
     def __init__(self, limit: int = 2) -> None:
-        self._sem = threading.BoundedSemaphore(max(1, int(limit)))
+        self._cond = threading.Condition()
+        self._limit = max(1, int(limit))
+        self._in_use = 0
+
+    @property
+    def limit(self) -> int:
+        return self._limit
+
+    @property
+    def in_use(self) -> int:
+        with self._cond:
+            return self._in_use
+
+    def resize(self, limit: int) -> int:
+        """调整上限并唤醒等待者，返回新上限。"""
+        with self._cond:
+            self._limit = max(1, int(limit))
+            self._cond.notify_all()
+            return self._limit
 
     def try_acquire(self) -> bool:
-        return self._sem.acquire(blocking=False)
+        with self._cond:
+            if self._in_use < self._limit:
+                self._in_use += 1
+                return True
+            return False
 
     def acquire(self, timeout: float | None = None) -> bool:
-        if timeout is None:
-            self._sem.acquire()
+        deadline = None if timeout is None else time.time() + max(0.0, float(timeout))
+        with self._cond:
+            while self._in_use >= self._limit:
+                remaining = None if deadline is None else deadline - time.time()
+                if remaining is not None and remaining <= 0:
+                    return False
+                self._cond.wait(remaining)
+            self._in_use += 1
             return True
-        return self._sem.acquire(timeout=timeout)
 
     def release(self) -> None:
-        try:
-            self._sem.release()
-        except ValueError:
-            pass
+        with self._cond:
+            self._in_use = max(0, self._in_use - 1)
+            self._cond.notify_all()

@@ -18,7 +18,7 @@ from app.cli.registry import CliError, Context, Registry
 from app.cli.output import Output
 
 HISTORY_FILE = settings.CACHE_DIR / "shell_history"
-PROMPT = "rb> "
+PROMPT = ""  # 不显示提示符：直接输入命令即可（MCSM / Agent 下发时更干净）
 
 
 def _install_prompt_hook():

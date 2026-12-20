@@ -19,7 +19,7 @@ python cli.py serve shell           :: 面板 + 控制台同进程（MCSM 推荐
 - 终端环境下日志输出后会自动重绘当前输入行；MCSM 的管道输出不做 ANSI 重绘，原样打印。
 - 常用参数与 `serve` 相同：`--host`、`--port`、`--threads`。
 
-- 交互模式提示符为 `rb>`，支持 `Tab` 补全命令、上下键历史（保存在 `data/cache/shell_history`）。
+- 交互模式**不显示提示符**，直接输入命令即可；支持 `Tab` 补全命令、上下键历史（保存在 `data/cache/shell_history`）。
 - `--json` 可加在任意指令后，输出单帧机器可读 JSON，适合脚本/监控采集。
 - `--yes`（或 `-y`）跳过危险操作确认；非交互环境必须显式给出。
 - 指令不区分大小写；`#` 开头的行视为注释。
@@ -206,6 +206,7 @@ python cli.py serve shell           :: 面板 + 控制台同进程（MCSM 推荐
 | `alerts.cooldown_minutes` | 整数 |
 | `alerts.recipients` | 逗号分隔的邮箱 |
 | `system.hostname` | 快照主机标识 |
+| `system.max_concurrent_tasks` | 1~16，最大并发备份数，保存后立即生效 |
 | `storage.backup_root` | 绝对路径；需配合 `--apply-mode new_only\|follow`，`--dry-run` 可预演 |
 
 ## 3. 典型用法

@@ -31,7 +31,8 @@ class Services:
             int(logging_cfg.get("retention_days", 180)),
             logging_cfg.get("level", "INFO"),
         )
-        concurrency = int(self.app_config["app"].get("max_concurrent_tasks", 2))
+        concurrency = self._normalize_concurrency(self.app_config["app"].get("max_concurrent_tasks", 2))
+        self._concurrency = concurrency
         self.gate = ConcurrencyGate(concurrency)
         self.executor = ThreadPoolExecutor(max_workers=max(4, concurrency + 2), thread_name_prefix="rb")
         self.progress: dict[int, dict] = {}
@@ -74,9 +75,33 @@ class Services:
     def reload_all(self, force: bool = False) -> dict:
         self.app_config = config_store.load_app_config()
         self.log_store.retention_days = int(self.app_config.get("logging", {}).get("retention_days", 180))
+        self.apply_runtime_settings()
         result = self.task_service.reload(force=force)
         self.scheduler_service.sync()
         return result
+
+    @staticmethod
+    def _normalize_concurrency(value) -> int:
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            number = 2
+        return max(1, min(16, number))
+
+    def apply_runtime_settings(self) -> None:
+        """应用可热更新的运行参数：最大并发备份数（闸门 + 线程池）。"""
+        concurrency = self._normalize_concurrency(self.app_config["app"].get("max_concurrent_tasks", 2))
+        self.gate.resize(concurrency)
+        if concurrency != self._concurrency:
+            old = self.executor
+            self.executor = ThreadPoolExecutor(max_workers=max(4, concurrency + 2), thread_name_prefix="rb")
+            self._concurrency = concurrency
+            old.shutdown(wait=False)
+            self.log_store.info(
+                "app",
+                "app.concurrency_changed",
+                f"最大并发备份数已调整为 {concurrency}（已提交的任务继续完成）",
+            )
 
     def restic_context(self, task: dict) -> ResticContext:
         restic_cfg = self.app_config.get("restic", {})

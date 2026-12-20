@@ -29,6 +29,8 @@ def cmd_status(ctx, _argv: list[str]) -> None:
         "enabled_tasks": sum(1 for task in tasks if task["enabled"]),
         "running": ctx.services.scheduler_service.running,
         "scheduled_jobs": state.get("job_count"),
+        "concurrency": ctx.services.gate.limit,
+        "concurrency_in_use": ctx.services.gate.in_use,
         "restic": _restic_version(ctx),
         "is_admin": bool(ctx.services.environment.get("is_admin")),
         "backup_root": storage.get("backup_root"),
@@ -45,6 +47,7 @@ def cmd_status(ctx, _argv: list[str]) -> None:
             "任务": f"{payload['tasks']}（启用 {payload['enabled_tasks']}）",
             "调度器": "运行中" if payload["running"] else "未启动",
             "已注册计划": state.get("job_count"),
+            "并发备份": f"{payload['concurrency_in_use']}/{payload['concurrency']}",
             "restic": payload["restic"],
             "管理员权限": "是" if payload["is_admin"] else "否",
             "统一备份位置": f"{payload['backup_root']}（剩余 {fmt_bytes(payload['backup_root_free'])}）",
@@ -180,6 +183,7 @@ SETTING_KEYS = {
     "alerts.cooldown_minutes": "告警冷却分钟数",
     "alerts.recipients": "收件人（逗号分隔）",
     "system.hostname": "快照主机标识",
+    "system.max_concurrent_tasks": "最大并发备份数（1~16，立即生效）",
     "storage.backup_root": "统一备份位置（需配合 --apply-mode）",
 }
 
@@ -240,6 +244,15 @@ def cmd_settings_set(ctx, argv: list[str]) -> None:
         config_store.save_app_config(config)
         ctx.services.reload_all(force=True)
         ctx.out.ok(f"主机标识已更新：{value.strip()}")
+        return
+
+    if key == "system.max_concurrent_tasks":
+        if not value.isdigit() or not 1 <= int(value) <= 16:
+            raise CliError("最大并发备份数必须是 1~16 的整数")
+        config.setdefault("app", {})["max_concurrent_tasks"] = int(value)
+        config_store.save_app_config(config)
+        ctx.services.reload_all(force=True)
+        ctx.out.ok(f"最大并发备份数已调整为 {value}（立即生效，正在执行的备份不受影响）")
         return
 
     section, field = key.split(".", 1)
