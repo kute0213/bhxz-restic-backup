@@ -192,6 +192,7 @@ class Context:
     yes: bool = False
     dry_run: bool = False
     aliases: dict[str, str] = field(default_factory=dict)
+    exited: bool = False
 
     def execute(self, line: str) -> None:
         from app.cli.shell import execute_line

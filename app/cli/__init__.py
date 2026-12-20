@@ -1,4 +1,5 @@
-"""交互式 CLI 包：`python cli.py shell` 进入，`shell -c "指令"` 单次执行。
+"""交互式 CLI 包：`python cli.py shell` 进入，`shell -c "指令"` 单次执行；
+`python cli.py serve shell` 让面板与控制台同进程运行（日志继续输出到控制台）。
 
 模块划分：
   registry.py  命令对象、注册表、轻量参数解析

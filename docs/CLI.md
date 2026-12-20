@@ -7,20 +7,35 @@
 python cli.py shell                 :: 进入交互模式
 python cli.py shell -c "status"     :: 只执行一条指令
 python cli.py shell -c "tasks list --json" --json
+python cli.py serve shell           :: 面板 + 控制台同进程（MCSM 推荐）
 ```
+
+### 面板 + 控制台同进程：`python cli.py serve shell`
+
+- Waitress 面板在后台线程常驻，默认地址 `http://127.0.0.1:8000`，调度器、告警、SSE 与 `serve` 完全一致；
+- 前台保留完整交互式 shell，**日志继续输出到控制台**（MCSM 可直接采集），同时仍写入 DuckDB 与 `app.log`；
+- 面板可由 Agent 通过 HTTP API 管理，运维人员/Agent 也可向 stdin 写入命令（如 `status`、`backup ...`），两者互不阻塞；
+- `exit` 或 `Ctrl+D` 会同时停止面板与进程；若 stdin 被关闭（例如以 `DEVNULL` 启动），面板会继续常驻，直到进程被终止；
+- 终端环境下日志输出后会自动重绘当前输入行；MCSM 的管道输出不做 ANSI 重绘，原样打印。
+- 常用参数与 `serve` 相同：`--host`、`--port`、`--threads`。
 
 - 交互模式提示符为 `rb>`，支持 `Tab` 补全命令、上下键历史（保存在 `data/cache/shell_history`）。
 - `--json` 可加在任意指令后，输出单帧机器可读 JSON，适合脚本/监控采集。
 - `--yes`（或 `-y`）跳过危险操作确认；非交互环境必须显式给出。
 - 指令不区分大小写；`#` 开头的行视为注释。
 
-## 1. 日志隔离（为什么不影响日志显示）
+## 1. 日志与控制台
 
-进入控制台时，日志管理器以 `console=False` 启动：异步日志只写入
-`data/logs/app.duckdb` 与 `data/logs/app.log`，**不会再插进终端提示符中间**。
-需要看日志时使用 `logs tail` / `logs query` / `logs watch`，输出顺序完全由命令控制。
+两种运行方式的日志行为不同：
 
-面板（`serve`）仍然保留控制台日志，两者互不影响。
+| 启动方式 | 控制台日志 | 适用场景 |
+|---|---|---|
+| `python cli.py shell` | 关闭（只写 DuckDB 与 `app.log`），终端只出现命令输出 | 纯交互运维，输出最干净 |
+| `python cli.py serve shell` | 保留，与控制台输出一起打印（终端会自动重绘输入行） | MCSM 托管、Agent 管理，日志需被采集 |
+
+独立 `shell` 模式下，异步日志不会再插进终端提示符中间；需要看日志时使用
+`logs tail` / `logs query` / `logs watch`，输出顺序完全由命令控制。组合模式下日志照常输出，
+历史查询仍然可用同一组命令。
 
 ## 2. 命令总览
 

@@ -101,7 +101,8 @@ def cmd_unalias(ctx, argv: list[str]) -> None:
         ctx.out.warn(f"当前会话没有别名：{name}")
 
 
-def cmd_exit(_ctx, _argv: list[str]) -> None:
+def cmd_exit(ctx, _argv: list[str]) -> None:
+    ctx.exited = True
     raise SystemExit(0)
 
 

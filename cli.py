@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+import threading
 import time
 
 from app import bootstrap, settings, upgrade
@@ -53,6 +54,36 @@ def cmd_serve(args: argparse.Namespace) -> int:
     print(f"管理员权限: {'是' if env.get('is_admin') else '否'}")
     print(f"统一备份位置: {services.app_config['paths']['backup_root']}")
     print(f"面板地址: http://{args.host}:{args.port}")
+
+    if args.mode == "shell":
+        # serve + shell：面板在后台线程常驻，前台提供命令控制台，日志继续输出到控制台
+        server = None
+        try:
+            from waitress import create_server
+
+            server = create_server(app, host=args.host, port=args.port, threads=max(8, args.threads))
+            threading.Thread(target=server.run, name="rb-panel", daemon=True).start()
+            print("面板已在后台启动，可直接在控制台执行命令；退出 shell 将同时停止面板。")
+            from app.cli import run_shell
+
+            code = run_shell(
+                services,
+                panel_url=f"http://{args.host}:{args.port}",
+                console_logs=True,
+                keep_alive_on_eof=True,
+            )
+            if code == 3:
+                # stdin 被关闭（例如 MCSM 以 DEVNULL 启动）：保持面板常驻，等待进程被终止
+                print("标准输入已关闭，面板继续运行；如需停止请终止进程。", flush=True)
+                threading.Event().wait()
+            return code
+        finally:
+            if server is not None:
+                try:
+                    server.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            services.shutdown()
     try:
         if args.debug:
             app.run(host=args.host, port=args.port, debug=True, use_reloader=False)
@@ -190,6 +221,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     serve = sub.add_parser("serve", help="启动面板与内置调度（常驻）")
+    serve.add_argument("mode", nargs="?", choices=("shell",), default=None, help="附加 shell：python cli.py serve shell")
     serve.add_argument("--host", default=os.environ.get("RB_HOST", "127.0.0.1"))
     serve.add_argument("--port", type=int, default=int(os.environ.get("RB_PORT", "8000")))
     serve.add_argument("--debug", action="store_true")

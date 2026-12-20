@@ -185,6 +185,17 @@ def get_manager() -> LoggingManager:
     return _manager
 
 
+def set_console_hook(hook) -> None:
+    """给控制台落点安装写入钩子（交互式控制台用于重绘提示符）。
+
+    hook=None 时恢复直接写入，不影响 serve 模式。
+    """
+    manager = get_manager()
+    for sink in manager.sinks:
+        if isinstance(sink, ConsoleSink):
+            sink.set_hook(hook)
+
+
 def shutdown() -> None:
     global _manager
     if _manager is not None:

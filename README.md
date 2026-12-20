@@ -2,7 +2,7 @@
 
 restic 引擎 + Python 编排 + Flask 管理面板。增量去重备份、VSS 热备份、定时全量基线、保留策略、校验与恢复演练、失败邮件告警、MCSM 风格可视化面板。
 
-**当前版本：v0.6.0（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
+**当前版本：v0.6.1（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
 
 ## 快速导航
 
@@ -26,6 +26,7 @@ winget install --id restic.restic -e
 pip install -r requirements.txt
 python cli.py serve     # http://127.0.0.1:8000  登录只需密码：admin1324
 python cli.py shell     # 交互式命令行控制台（Tab 补全、日志不打断输出）
+python cli.py serve shell   # 面板 + 控制台同进程（MCSM 可下发命令，日志照常输出）
 ```
 
 ## 核心约定
@@ -68,6 +69,7 @@ update.py       # 一键更新：下载最新源码合并覆盖（data/ 强保�
 
 ```powershell
 python cli.py serve                    # 启动面板 + 主进程内调度
+python cli.py serve shell              # 面板与交互式控制台同进程（日志继续输出，适合 MCSM）
 python cli.py shell                    # 进入交互式控制台（推荐）
 python cli.py shell -c "status"        # 单次执行一条指令
 python cli.py shell -c "tasks list --json" --json

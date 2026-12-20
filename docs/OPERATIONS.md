@@ -28,6 +28,9 @@ nssm start ResticBackup
 > 日常运维也可直接用 `python cli.py shell` 进入交互式控制台（备份、校验、清理、日志、设置等 60+ 命令），
 > 控制台模式会关闭日志的控制台落点，避免异步日志打断输入输出；详见 [CLI 手册](CLI.md)。
 
+> 需要「面板常驻 + 可下发命令 + 日志照常输出」时，用 `python cli.py serve shell`：
+> 面板在后台线程运行，前台是完整 shell，MCSM 可继续采集 stdout 并向 stdin 写入 `status`、`backup ...` 等命令。
+
 ### 1.2 验证常驻
 
 ```powershell

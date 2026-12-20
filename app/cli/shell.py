@@ -18,6 +18,37 @@ from app.cli.registry import CliError, Context, Registry
 from app.cli.output import Output
 
 HISTORY_FILE = settings.CACHE_DIR / "shell_history"
+PROMPT = "rb> "
+
+
+def _install_prompt_hook():
+    """让控制台日志在输出后重绘当前命令行（仅终端环境；MCSM 管道会原样输出）。"""
+    try:
+        from app.observability import set_console_hook
+    except Exception:  # noqa: BLE001 - 日志模块缺失不影响控制台
+        return None
+
+    def hook(text: str) -> None:
+        if not sys.stdout.isatty():
+            sys.stdout.write(text)
+            sys.stdout.flush()
+            return
+        try:
+            import readline
+
+            buffer_text = readline.get_line_buffer()
+            sys.stdout.write("\r\033[K")
+            sys.stdout.write(text)
+            sys.stdout.write(PROMPT + buffer_text)
+            if buffer_text:
+                sys.stdout.write(f"\033[{len(buffer_text)}D")
+            sys.stdout.flush()
+        except Exception:  # noqa: BLE001
+            sys.stdout.write(text)
+            sys.stdout.flush()
+
+    set_console_hook(hook)
+    return hook
 
 BUILTIN_ALIASES = {
     "ls": "tasks list",
@@ -133,7 +164,15 @@ def execute_line(ctx: Context, line: str) -> None:
         ctx.yes = previous_yes
 
 
-def run_shell(services, once: str | None = None, json_mode: bool = False) -> int:
+def run_shell(
+    services,
+    once: str | None = None,
+    json_mode: bool = False,
+    panel_url: str | None = None,
+    console_logs: bool = False,
+    keep_alive_on_eof: bool = False,
+) -> int:
+    """返回值：0=正常/exit，1=异常，2=参数错误，3=输入被关闭但需保持面板运行。"""
     registry = build_registry()
     out = Output(json_mode=json_mode, color=sys.stdout.isatty())
     ctx = Context(services=services, registry=registry, out=out)
@@ -153,32 +192,49 @@ def run_shell(services, once: str | None = None, json_mode: bool = False) -> int
             return 1
 
     out.line(f"Restic 备份控制台 v{settings.VERSION}")
+    if panel_url:
+        out.line(f"面板地址：{panel_url}（与 shell 同进程运行，退出 shell 即停止面板）")
     out.line(f"数据目录：{settings.DATA_DIR}")
-    out.line("输入 help 查看命令，help <命令> 查看用法，exit 退出。异步日志已关闭控制台输出，请用 logs tail 查看。")
-    while True:
+    if console_logs:
+        out.line("输入 help 查看命令，help <命令> 查看用法，exit 退出。日志继续输出到控制台，历史日志用 logs tail 查看。")
+    else:
+        out.line("输入 help 查看命令，help <命令> 查看用法，exit 退出。异步日志只写文件与数据库，用 logs tail 查看。")
+    if console_logs:
+        _install_prompt_hook()
+    try:
+        while True:
+            try:
+                line = input(PROMPT)
+            except EOFError:
+                out.line()
+                break
+            except KeyboardInterrupt:
+                out.line()
+                continue
+            try:
+                execute_line(ctx, line)
+            except SystemExit:
+                break
+            except CliError as exc:
+                out.error(exc.message, exc.hint)
+            except Exception as exc:  # noqa: BLE001 - 控制台不能因为单条命令崩溃
+                out.error(f"执行失败：{type(exc).__name__}: {exc}")
+                if os.environ.get("RB_CLI_TRACE"):
+                    traceback.print_exc()
+    finally:
         try:
-            line = input("rb> ")
-        except EOFError:
-            out.line()
-            break
-        except KeyboardInterrupt:
-            out.line()
-            continue
-        try:
-            execute_line(ctx, line)
-        except SystemExit:
-            break
-        except CliError as exc:
-            out.error(exc.message, exc.hint)
-        except Exception as exc:  # noqa: BLE001 - 控制台不能因为单条命令崩溃
-            out.error(f"执行失败：{type(exc).__name__}: {exc}")
-            if os.environ.get("RB_CLI_TRACE"):
-                traceback.print_exc()
+            from app.observability import set_console_hook
+
+            set_console_hook(None)
+        except Exception:  # noqa: BLE001
+            pass
     if readline is not None:
         try:
             readline.write_history_file(str(HISTORY_FILE))
         except OSError:
             pass
+    if keep_alive_on_eof and not ctx.exited:
+        return 3
     return 0
 
 

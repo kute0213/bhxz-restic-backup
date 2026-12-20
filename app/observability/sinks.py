@@ -49,18 +49,32 @@ class Sink:
 
 
 class ConsoleSink(Sink):
-    """标准输出：交给 NSSM / MCSM 之类守护进程收集。"""
+    """标准输出：交给 NSSM / MCSM 之类守护进程收集。
+
+    支持安装写入钩子：交互式控制台可在日志前后重绘提示符，避免日志覆盖输入行。
+    """
 
     name = "console"
 
     def __init__(self, stream=None) -> None:
         self._stream = stream
         self._formatter = TextFormatter()
+        self.hook = None
+
+    def set_hook(self, hook) -> None:
+        self.hook = hook
 
     def write(self, records: list[LogRecord]) -> None:
+        text = self._formatter.format_many(records)
+        if self.hook is not None:
+            try:
+                self.hook(text)
+                return
+            except Exception:  # noqa: BLE001 - 钩子异常时退回直接写入
+                pass
         stream = self._stream or sys.stdout
         try:
-            stream.write(self._formatter.format_many(records))
+            stream.write(text)
             stream.flush()
         except Exception:  # noqa: BLE001 - 控制台不可用不能中断业务
             pass
