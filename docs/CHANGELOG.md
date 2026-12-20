@@ -12,6 +12,27 @@
 
 ---
 
+## [0.3.1] - 2026-12-20
+
+### Added
+- 新增 `app/observability` 统一日志模块（级别 / 时间 / 格式 / 上下文 / 落点 / 管理器 / Logger 七个文件各司其职）：
+  - `LogLevel` 统一级别与别名（WARNING/ERR/FATAL 归并），级别比较只有一处实现；
+  - `LogRecord` 集中定义时间与字段，`format_ts()` 统一输出 `YYYY-MM-DD HH:MM:SS`；
+  - 三个落点：控制台（NSSM/MCSM 可收集）、文本文件 `data/logs/app.log`（2MB 轮转）、DuckDB；
+  - `LoggingManager` 单例：有界队列 + 唯一写线程 + 批量分发，保持 DuckDB 单写者；
+  - `get_logger(module).bind(task_id, run_id)` 供新代码使用，旧 `services.log_store` 自动转发。
+- 新增 `app/services/logs_service.py`：日志过滤参数校验、分页上限、级别统计（facets）、导出与尾随。
+- 前端拆分 `static/js/modules/`：`dom / format / toast / modal / cron / logs`，`ui.js` 变为统一出口；`api.js` 增加 `getWithMeta`。
+- 日志页新增：自动刷新（3 秒）、级别统计、运行 ID 过滤、`连续查询错误提示`；路由支持视图卸载清理定时器。
+
+### Fixed
+- 修复日志页「查询失败却显示空白」：DuckDB 查询异常不再被吞掉，改为通过 `meta.db_error` 回传并在页面告警。
+- 修复日志时间显示带 `T` 与时区后缀的问题，统一为本地 `YYYY-MM-DD HH:MM:SS`。
+- 修复 `logs` 表清理返回值不准确（现在返回实际删除条数）。
+- DuckDB 无法打开时降级为控制台/文件落点，面板可启动并提示原因。
+
+---
+
 ## [0.3.0] - 2026-12-20
 
 ### Changed

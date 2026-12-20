@@ -133,9 +133,17 @@
 | GET | `/api/runs/<run_id>` | 单条详情（含进度、统计、错误） |
 | POST | `/api/runs/<run_id>/cancel` | 请求取消（发送终止信号并标记 canceled） |
 | GET | `/api/runs/active` | 当前运行中/排队中的运行 |
-| GET | `/api/logs` | DuckDB 日志查询：`level, task_id, run_id, event, q, from, to` + 分页 |
+| GET | `/api/logs` | 统一日志查询：`level, task_id, run_id, event, q, from, to` + `page/page_size`（上限 500） |
 | GET | `/api/logs/export` | 按同样过滤条件导出 CSV，落 `data/exports/` 并返回下载地址 |
-| GET | `/api/logs/tail?run_id=` | 最近 200 行，用于详情页流式尾随 |
+| GET | `/api/logs/tail?run_id=` | 最近 200 行（时间正序），用于详情页流式尾随 |
+
+日志查询约定：
+
+- `level` 只接受 `DEBUG / INFO / WARN / ERROR`，非法值返回 `422 VALIDATION_FAILED`；
+- `from` / `to` 支持 `2026-12-20`、`2026-12-20T20:00`、`2026-12-20T20:00:00+08:00`，非法或起止颠倒返回 `422`；
+- 响应 `meta`：`{page, page_size, total, facets: {DEBUG, INFO, WARN, ERROR}, db_error, dropped}`；
+  `db_error` 非空表示 DuckDB 落点异常（面板会提示原因），`dropped` 为队列溢出丢弃条数；
+- 每行日志：`{ts: "YYYY-MM-DD HH:MM:SS", level, module, task_id, run_id, event, message, extra}`。
 
 运行记录对象：
 

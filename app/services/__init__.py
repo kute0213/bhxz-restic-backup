@@ -13,6 +13,7 @@ from app.utils.proclock import ConcurrencyGate
 
 from app.services.alert_service import AlertService
 from app.services.backup_service import BackupService
+from app.services.logs_service import LogsService
 from app.services.restore_service import RestoreService
 from app.services.retention_service import RetentionService
 from app.services.scheduler_service import SchedulerService
@@ -38,6 +39,7 @@ class Services:
         self.environment: dict = {}
 
         self.task_service = TaskService(self)
+        self.logs_service = LogsService(self)
         self.alert_service = AlertService(self)
         self.retention_service = RetentionService(self)
         self.backup_service = BackupService(self)

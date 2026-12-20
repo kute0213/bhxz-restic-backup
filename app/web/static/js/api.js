@@ -7,7 +7,7 @@ export class ApiError extends Error {
   }
 }
 
-async function request(method, url, body) {
+async function requestPayload(method, url, body) {
   const options = {
     method,
     credentials: "same-origin",
@@ -32,11 +32,23 @@ async function request(method, url, body) {
     const error = payload.error || {};
     throw new ApiError(error.code || `HTTP_${response.status}`, error.message || "请求失败", response.status, error.field);
   }
+  return payload;
+}
+
+async function request(method, url, body) {
+  const payload = await requestPayload(method, url, body);
   return payload.data ?? {};
+}
+
+/** 需要读取分页/统计等 meta 的场景使用。 */
+export async function requestWithMeta(method, url, body) {
+  const payload = await requestPayload(method, url, body);
+  return { data: payload.data ?? [], meta: payload.meta || {} };
 }
 
 export const api = {
   get: (url) => request("GET", url),
+  getWithMeta: (url) => requestWithMeta("GET", url),
   post: (url, body) => request("POST", url, body ?? {}),
   put: (url, body) => request("PUT", url, body ?? {}),
   patch: (url, body) => request("PATCH", url, body ?? {}),

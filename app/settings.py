@@ -7,7 +7,7 @@ import socket
 from pathlib import Path
 
 APP_NAME = "restic-backup"
-VERSION = "0.3.0"
+VERSION = "0.3.1"
 
 ADMIN_USERNAME = os.environ.get("RB_ADMIN_USERNAME", "admin")
 DEFAULT_ADMIN_PASSWORD = os.environ.get("RB_ADMIN_PASSWORD", "admin1324")
@@ -27,6 +27,9 @@ DB_FILE = DB_DIR / "app.db"
 
 LOG_DIR = DATA_DIR / "logs"
 DUCKDB_FILE = LOG_DIR / "app.duckdb"
+LOG_FILE = LOG_DIR / "app.log"
+# 控制台日志默认开启（NSSM/MCSM 可收集），可用 RB_LOG_CONSOLE=0 关闭
+LOG_TO_CONSOLE = os.environ.get("RB_LOG_CONSOLE", "1").strip().lower() not in ("0", "false", "no", "off")
 
 PASSWORDS_DIR = DATA_DIR / "passwords"
 TEMP_DIR = DATA_DIR / "temp"

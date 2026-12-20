@@ -204,10 +204,10 @@ python cli.py reset-password           # 本地重置管理员密码
 
 | 路径 | 内容 | 是否可删 |
 |---|---|---|
-| `app/` | 代码（api / web / services / core / storage / security / utils） | 否 |
+| `app/` | 代码（api / web / services / core / observability / storage / security / utils） | 否 |
 | `data/config/` | `app.yaml` + `tasks/*.yaml` | **否**（配置资产） |
 | `data/db/` | SQLite（运行记录、设置、审计） | 否（可重建但丢历史） |
-| `data/logs/` | DuckDB 日志、服务输出日志 | 可定期清理 |
+| `data/logs/` | `app.duckdb`（结构化日志，面板查询）、`app.log`（文本，2MB 轮转）、服务输出日志 | 可定期清理 |
 | `data/repos/` | 统一备份位置留空时的默认仓库根（等价于 `backup_root` 默认值），实际仓库为 `<backup_root>/<任务ID>` | **否**（备份本体） |
 | `data/passwords/` | restic 密码文件 | **否**（丢失即不可恢复） |
 | `data/temp/` | 恢复/演练临时目录 | 可清（启动自动清 24h 以上） |

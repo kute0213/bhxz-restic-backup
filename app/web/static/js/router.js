@@ -15,9 +15,21 @@ const ROUTES = [
 
 const views = new Map();
 let currentView = null;
+let cleanupCurrent = null;
 
 export function registerView(name, init) {
   views.set(name, init);
+}
+
+function disposeCurrent() {
+  if (typeof cleanupCurrent === "function") {
+    try {
+      cleanupCurrent();
+    } catch (error) {
+      /* 清理失败不影响页面切换 */
+    }
+  }
+  cleanupCurrent = null;
 }
 
 export function resolveRoute(path) {
@@ -46,8 +58,10 @@ async function mount(view, params) {
   if (!root) return;
   const init = views.get(view);
   if (!init) return;
+  disposeCurrent();
   try {
-    await init(root, params);
+    const cleanup = await init(root, params);
+    cleanupCurrent = typeof cleanup === "function" ? cleanup : null;
   } catch (error) {
     root.insertAdjacentHTML(
       "afterbegin",

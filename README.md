@@ -2,7 +2,7 @@
 
 restic 引擎 + Python 编排 + Flask 管理面板。增量去重备份、VSS 热备份、定时全量基线、保留策略、校验与恢复演练、失败邮件告警、MCSM 风格可视化面板。
 
-**当前版本：v0.3.0（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
+**当前版本：v0.3.1（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
 
 ## 快速导航
 
@@ -40,15 +40,18 @@ python cli.py serve     # http://127.0.0.1:8000  登录只需密码：admin1324
 ```
 app/
 ├── api/        # /api/* 路由与错误处理（auth/tasks/runs/snapshots/restore/verify/logs/settings/system）
-├── web/        # Jinja2 页面 + /partials/* 片段 + static（css / js / views）
+├── web/        # Jinja2 页面 + /partials/* 片段 + static（css / js / js/modules）
 ├── core/       # restic 命令构建、进程执行、NDJSON 解析、错误码映射
-├── services/   # 任务、备份、保留、校验、恢复、告警、邮件、调度、存储位置
-├── storage/    # config_store(YAML) / sqlite(dao) / log_store(DuckDB)
+├── services/   # 任务、备份、保留、校验、恢复、告警、邮件、调度、存储位置、日志查询
+├── observability/  # 统一日志：级别/时间/格式/上下文/落点(控制台·文件·DuckDB)/管理器/Logger
+├── storage/    # config_store(YAML) / sqlite(dao) / log_store(日志门面)
 ├── security/   # 单密码认证、Fernet 加密、路径防护
 └── utils/      # 时间、字节、cron、任务锁
 cli.py          # serve / run-task / check / forget / restore / reload / reset-password
 update.py       # 一键更新：下载最新源码合并覆盖（data/ 强保护）+ 清理过时文件
 ```
+
+前端 JS 同样分层：`views/*` 只写页面逻辑，通用能力拆在 `js/modules/`（`dom` 查询、`format` 格式化、`toast` 提示、`modal` 弹窗、`cron` 计划、`logs` 日志渲染），`ui.js` 仅做统一出口。
 
 ## 常用命令
 

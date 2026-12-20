@@ -24,12 +24,18 @@
 ┌──────▼───────────────┐   ┌──────────▼───────────────────┐
 │ app/core  restic 引擎 │   │ app/storage  持久化           │
 │ command/runner/parser │   │ config_store / sqlite /       │
-│ repository/backup/... │   │ log_store(DuckDB)             │
+│ repository/backup/... │   │ log_store(门面→observability)  │
 └──────┬───────────────┘   └───────────────────────────────┘
        │ subprocess（stdout 流式 NDJSON）
 ┌──────▼───────────────────────────────────────────────────┐
 │  restic.exe（Windows，VSS 快照，仓库落本地磁盘）          │
 └──────────────────────────────────────────────────────────┘
+
+          ┌─────────────────────────────────────────────┐
+          │ app/observability 统一日志（跨层基础设施）   │
+          │ levels / record / formatters / context /     │
+          │ sinks(Console·File·DuckDB) / manager / logger│
+          └─────────────────────────────────────────────┘
 ```
 
 依赖方向严格单向：`api → services → core/storage`，`web → api`。`core` 不感知 HTTP、不读配置库；`storage` 不拼命令行。
@@ -50,10 +56,29 @@
 - 单进程：`python cli.py serve` 启动 Flask，并在**同一主进程**内启动 APScheduler（`BackgroundScheduler`）。
 - 线程池 `ThreadPoolExecutor(max_workers=app.max_concurrent_tasks)` 执行 restic 调用，默认 2。
 - 每个任务持有 `TaskLock`（内存 `threading.Lock` + `data/temp/locks/<task_id>.lock` 文件锁），防止重复调度与手动触发叠加。
-- DuckDB 写入使用单独写线程 + 有界队列（默认 10000 条），满时丢弃 DEBUG 并计数告警。
+- 日志统一由 `app/observability` 处理：单例 `LoggingManager` 持有一个有界队列（默认 20000 条）与**唯一写线程**，批量分发到 Console / File / DuckDB 三个落点，DuckDB 因此保持单写者。
 - 调度器与 Web 共享 service 实例，状态通过 SQLite 持久化，重启后依据 `runs` 表恢复展示，依据 cron 重建任务。
 
 > 调度完全在主进程内：不存在独立的调度进程或 Windows 计划任务。守护手段（NSSM）只负责让主进程存活与崩溃重启，见 `docs/OPERATIONS.md`。
+
+## 3.1 统一日志模块（`app/observability`）
+
+| 文件 | 职责 |
+|---|---|
+| `levels.py` | `LogLevel` 枚举（DEBUG/INFO/WARN/ERROR）、别名归并与解析，级别比较只有这一处实现 |
+| `record.py` | `LogRecord` 字段定义、本地时间生成 `now()`、统一格式 `format_ts()`、DuckDB 行转换 |
+| `formatters.py` | `TextFormatter`（控制台/NSSM）与 `JsonFormatter`（文件采集） |
+| `context.py` | 不可变 `LogContext`，`Logger.bind()` 派生带 task_id/run_id 的子记录 |
+| `sinks.py` | `Sink` 基类 + `ConsoleSink` / `FileSink`（2MB 轮转）/ `DuckDBSink`（建表、写入、查询、统计、导出、清理） |
+| `manager.py` | `LoggingManager`：级别过滤、队列、后台写线程、批量分发、`flush/stop`；全局 `configure/get_manager/shutdown` |
+| `logger.py` | `Logger` 门面：`debug/info/warn/error`，`get_logger(module)` |
+
+约定：
+
+- 业务代码写日志**只允许**调用 `get_logger(...)` 或既有的 `services.log_store`（门面会转发到同一模块），禁止自行 `print`、自行取时间或用字符串拼级别；
+- `app/storage/log_store.py` 只做签名兼容与查询转发，真正的格式化、级别、时间、落点全部在 `app/observability`；
+- 查询语义（级别合法值、时间解析、分页上限、统计）在 `app/services/logs_service.py`，接口层只做路由；
+- DuckDB 打不开时降级为 Console/File 落点，面板会通过 `meta.db_error` 明确提示原因，而不是显示空白。
 
 ## 4. 请求处理链路（以"立即备份"为例）
 

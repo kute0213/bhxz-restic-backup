@@ -2,9 +2,14 @@
   <div class="page-head">
     <div>
       <h1>日志</h1>
-      <p class="dim">DuckDB 结构化日志，支持按级别、任务、运行与关键字过滤</p>
+      <p class="dim">统一日志模块落库（DuckDB），支持级别、任务、运行、时间与关键字过滤</p>
     </div>
     <div class="head-actions">
+      <label class="check" style="margin-bottom:0">
+        <input type="checkbox" id="log-auto" checked>
+        <span>自动刷新（3 秒）</span>
+      </label>
+      <button class="btn" data-action="refresh">刷新</button>
       <button class="btn" data-action="export">导出 CSV</button>
     </div>
   </div>
@@ -12,21 +17,26 @@
   <div class="alert-stack" id="logs-alerts"></div>
 
   <section class="card">
-    <header class="card-head"><h2>过滤</h2></header>
+    <header class="card-head">
+      <h2>过滤</h2>
+      <span class="dim" id="log-facets"></span>
+    </header>
     <div class="card-body filter-bar">
       <select class="input" id="log-level">
         <option value="">全部级别</option>
         <option value="ERROR">ERROR</option>
         <option value="WARN">WARN</option>
         <option value="INFO">INFO</option>
+        <option value="DEBUG">DEBUG</option>
       </select>
       <select class="input" id="log-task">
         <option value="">全部任务</option>
       </select>
       <input class="input" id="log-task-manual" placeholder="任务 ID（可选）">
+      <input class="input" id="log-run" placeholder="运行 ID（可选）">
       <input class="input" id="log-keyword" placeholder="关键字 / 事件">
-      <input class="input" type="datetime-local" id="log-from">
-      <input class="input" type="datetime-local" id="log-to">
+      <input class="input" type="datetime-local" id="log-from" title="开始时间">
+      <input class="input" type="datetime-local" id="log-to" title="结束时间">
       <button class="btn btn-primary" data-action="search">查询</button>
       <button class="btn" data-action="reset">重置</button>
     </div>
