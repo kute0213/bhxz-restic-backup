@@ -107,7 +107,7 @@ export function initTaskDetail(root, params = {}) {
           <td>${escapeHtml(ACTION_LABELS[plan.action] || plan.action)}${
             plan.action === "backup" ? `<div class="dim">${plan.mode === "full" ? "全量" : "增量"}</div>` : ""
           }</td>
-          <td class="mono">${escapeHtml(plan.cron)}<div class="dim">${escapeHtml(describeCron(plan.cron))}</div></td>
+          <td class="mono">${escapeHtml(plan.cron || "")}<div class="dim">${escapeHtml(describeCron(plan.cron || ""))}</div></td>
           <td>${plan.enabled === false ? '<span class="chip">已停用</span>' : '<span class="chip chip-ok">启用</span>'}</td>
           <td class="mono dim">${nextRun ? fmtTime(nextRun) : "-"}</td>
         </tr>`;

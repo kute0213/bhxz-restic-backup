@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from flask import Flask
+from flask import Flask, request
 
 from app import bootstrap, settings
 from app.api import register_api
@@ -29,7 +29,17 @@ def create_app(start_services: bool = True) -> Flask:
         SESSION_COOKIE_SAMESITE="Lax",
         PERMANENT_SESSION_LIFETIME=timedelta(hours=settings.SESSION_TIMEOUT_HOURS),
         JSON_AS_ASCII=False,
+        SEND_FILE_MAX_AGE_DEFAULT=0,
     )
+
+    @app.after_request
+    def _revalidate_static(response):
+        """静态资源必须每次回源校验：否则升级后浏览器会继续用旧 JS 调新接口。"""
+        if request.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-cache, must-revalidate"
+        elif response.mimetype == "text/html":
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     services = Services(prepared["app_config"])
     app.extensions["services"] = services

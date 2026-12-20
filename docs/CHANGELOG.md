@@ -12,6 +12,13 @@
 
 ---
 
+## [0.5.1] - 2026-12-20
+
+### Fixed
+- **修复任务面板 `加载失败：Cannot read properties of undefined (reading 'cron')`**：面板升级后浏览器仍复用旧版 `tasks.js`（旧代码读取已移除的 `task.schedule.cron`）。现在静态资源统一返回 `Cache-Control: no-cache, must-revalidate`（`SEND_FILE_MAX_AGE_DEFAULT=0`），HTML 返回 `no-store`，升级后无需手动强刷；同时对计划列表做了空值防护。
+
+---
+
 ## [0.5.0] - 2026-12-20
 
 ### Added
