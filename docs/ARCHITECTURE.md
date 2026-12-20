@@ -54,7 +54,7 @@
 ## 3. 进程与线程模型
 
 - 单进程：`python cli.py serve` 启动 Flask，并在**同一主进程**内启动 APScheduler（`BackgroundScheduler`）。
-- 线程池 `ThreadPoolExecutor(max_workers=app.max_concurrent_tasks)` 执行 restic 调用，默认 2。
+- 线程池 `ThreadPoolExecutor(max_workers=app.max_concurrent_tasks)` 执行 restic 调用，默认 1（避免多个备份同时触发 VSS 冲突），设置页可调 1~16 并立即生效。
 - 每个任务持有 `TaskLock`（内存 `threading.Lock` + `data/temp/locks/<task_id>.lock` 文件锁），防止重复调度与手动触发叠加。
 - 日志统一由 `app/observability` 处理：单例 `LoggingManager` 持有一个有界队列（默认 20000 条）与**唯一写线程**，批量分发到 Console / File / DuckDB 三个落点，DuckDB 因此保持单写者。
 - 调度器与 Web 共享 service 实例，状态通过 SQLite 持久化，重启后依据 `runs` 表恢复展示，依据 cron 重建任务。
@@ -75,6 +75,9 @@
 
 约定：
 
+- 控制台单行格式固定为 `[2026-12-21 00:39:49] [INFO] [config] [config.reloaded] 配置已重载`；带运行上下文时事件后追加 `[run#123]`；
+- **CLI 的所有文本输出都是日志**：交互 shell、`shell -c`、`serve shell` 与 `run-task/check/forget/restore/reload/upgrade/reset-password` 均通过日志模块（模块 `cli`，事件 `cli.command` / `cli.output` / `cli.run.done` 等）输出，不存在裸 `print`；`shell -c ... --json` 关闭控制台落点，JSON 由 `print` 输出并另记一条 `extra.console=false` 的审计副本，保证脚本解析；
+- `LoggingManager.enable_console()` 与 `services.log_store.enable_console()` 用于确保控制台落点存在：环境变量 `RB_LOG_CONSOLE=0` 只影响常驻面板，CLI 会主动补上控制台落点；
 - 业务代码写日志**只允许**调用 `get_logger(...)` 或既有的 `services.log_store`（门面会转发到同一模块），禁止自行 `print`、自行取时间或用字符串拼级别；
 - `app/storage/log_store.py` 只做签名兼容与查询转发，真正的格式化、级别、时间、落点全部在 `app/observability`；
 - 查询语义（级别合法值、时间解析、分页上限、统计）在 `app/services/logs_service.py`，接口层只做路由；
@@ -108,9 +111,9 @@
 - 入口：`python cli.py shell`（REPL）或 `shell -c "指令"`（单次执行），与面板共用同一套 `Services`，不经过 HTTP。
 - 分层：`registry.py`（命令对象、注册表、参数解析）→ `commands/*`（按领域拆分的处理函数）→ `helpers.py`（任务取用、确认、等待运行）→ `output.py`（表格/JSON/键值）。
 - 解析：先做内置别名与会话别名展开，再按 1~3 个 token 做最长前缀匹配（支持 `tasks plan add` 这类多词命令）；未知参数与命令给出可用提示而不抛栈。
-- 日志隔离：控制台以 `console=False` 启动日志管理器，异步日志只写文件与 DuckDB，命令输出顺序完全可控；`logs tail/query/watch` 是唯一日志出口。
+- 输出即日志：`output.py` 的每一行文本都转成一条 `cli.output` 日志（INFO/WARN/ERROR 随内容），由控制台落点打印统一前缀并同时写入 DuckDB 与 `app.log`；`RB_LOG_CONSOLE=0` 时通过 `LogStore.enable_console()` 补回控制台落点，保证命令输出可见。
 - 只读/写入边界：所有写操作都走 `TaskService`、`StorageService` 等既有服务，因此与面板共享校验、原子写、热重载与审计。
-- 命令审计：`execute_line` 用 tee 同时回显并捕获输出，执行前后写入 `cli.command` / `cli.command.done` / `cli.command.failed`，口令参数脱敏，记录带 `console=false` 避免与终端重复。
+- 命令审计：执行前后写入 `cli.command` / `cli.command.done` / `cli.command.failed`（含耗时、失败原因），口令参数脱敏；`--json` 单次模式下审计记录带 `console=false`，只落库不打印。
 
 ## 4. 请求处理链路（以"立即备份"为例）
 

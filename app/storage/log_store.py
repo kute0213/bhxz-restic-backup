@@ -43,6 +43,12 @@ class LogStore:
     def stop(self) -> None:
         shutdown()
 
+    def enable_console(self) -> bool:
+        """确保控制台落点存在（CLI 命令输出即日志，必须能看到）。"""
+        from app.observability import enable_console
+
+        return enable_console()
+
     def flush(self, timeout: float = 2.0) -> None:
         get_manager().flush(timeout)
 

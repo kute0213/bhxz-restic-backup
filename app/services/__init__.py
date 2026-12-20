@@ -31,7 +31,7 @@ class Services:
             int(logging_cfg.get("retention_days", 180)),
             logging_cfg.get("level", "INFO"),
         )
-        concurrency = self._normalize_concurrency(self.app_config["app"].get("max_concurrent_tasks", 2))
+        concurrency = self._normalize_concurrency(self.app_config["app"].get("max_concurrent_tasks", 1))
         self._concurrency = concurrency
         self.gate = ConcurrencyGate(concurrency)
         self.executor = ThreadPoolExecutor(max_workers=max(4, concurrency + 2), thread_name_prefix="rb")
@@ -60,7 +60,7 @@ class Services:
             "app",
             "app.started",
             f"服务启动：restic={self.environment['restic'].get('version') or '未找到'}，"
-            f"管理员权限={'是' if self.environment['is_admin'] else '否'}",
+            f"管理员权限={'是' if self.environment['is_admin'] else '否'}，数据目录={settings.DATA_DIR}",
         )
 
     def shutdown(self) -> None:
@@ -82,15 +82,16 @@ class Services:
 
     @staticmethod
     def _normalize_concurrency(value) -> int:
+        """最大并发备份数：默认 1（避免多任务同时 snapshot 触发 VSS 冲突）。"""
         try:
             number = int(value)
         except (TypeError, ValueError):
-            number = 2
+            number = 1
         return max(1, min(16, number))
 
     def apply_runtime_settings(self) -> None:
         """应用可热更新的运行参数：最大并发备份数（闸门 + 线程池）。"""
-        concurrency = self._normalize_concurrency(self.app_config["app"].get("max_concurrent_tasks", 2))
+        concurrency = self._normalize_concurrency(self.app_config["app"].get("max_concurrent_tasks", 1))
         self.gate.resize(concurrency)
         if concurrency != self._concurrency:
             old = self.executor

@@ -53,6 +53,16 @@ class LoggingManager:
             sink.close()
         self._started = False
 
+    def enable_console(self) -> bool:
+        """确保存在控制台落点：CLI 命令输出依赖它，返回是否新增。"""
+        for sink in self.sinks:
+            if isinstance(sink, ConsoleSink):
+                return False
+        sink = ConsoleSink()
+        sink.open()
+        self.sinks.append(sink)
+        return True
+
     # ------------------------------------------------------------ 写入
 
     def emit(self, record: LogRecord) -> bool:
@@ -183,6 +193,11 @@ def get_manager() -> LoggingManager:
     if _manager is None:
         _manager = LoggingManager(sinks=[])
     return _manager
+
+
+def enable_console() -> bool:
+    """确保全局管理器存在控制台落点（CLI 命令输出依赖它）。"""
+    return get_manager().enable_console()
 
 
 def set_console_hook(hook) -> None:

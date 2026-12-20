@@ -1,7 +1,9 @@
-"""交互式 CLI 输出层：表格、键值、JSON、提示与格式化。
+"""交互式 CLI 输出层：所有文本输出统一经过日志模块，带时间/级别前缀。
 
-与日志系统完全解耦：交互模式下日志只写文件与 DuckDB（控制台落点关闭），
-因此终端里只会出现命令自身的确定性输出，不会被异步日志打断。
+  - 文本模式：每行输出写一条日志（模块 cli、事件 cli.output），由控制台落点打印
+    `[时间] [级别] [cli] [cli.output] 内容`，同时落 DuckDB 与 app.log，可被面板检索；
+  - JSON 模式：原始 JSON 直接打印，保证脚本可解析；同时以 console=False 记一条审计日志；
+  - 颜色仅在终端（isatty）启用，且只作用于日志正文。
 """
 
 from __future__ import annotations
@@ -12,7 +14,6 @@ from datetime import datetime
 
 RESET = "\033[0m"
 BOLD = "\033[1m"
-DIM = "\033[2m"
 COLORS = {"ok": "\033[32m", "warn": "\033[33m", "error": "\033[31m", "info": "\033[36m"}
 
 
@@ -92,65 +93,89 @@ def fmt_time(value) -> str:
 
 
 class Output:
-    """所有命令共用的输出器。`json_mode=True` 时只输出机器可读 JSON。"""
+    """所有命令共用的输出器。
 
-    def __init__(self, json_mode: bool = False, color: bool = True) -> None:
+    log(level, message, extra=None) 由 shell 注入；未注入时退化为 print（便于单测）。
+    `json_mode=True` 时只输出原始 JSON，不写文本日志。
+    """
+
+    def __init__(self, json_mode: bool = False, color: bool = True, log=None) -> None:
         self.json_mode = json_mode
         self.color = color
+        self.log = log
         self._emitted = False
 
     def begin(self) -> None:
         """每条命令开始前重置输出状态（JSON 模式只允许一帧结果）。"""
         self._emitted = False
 
-    # ------------------------------------------------------------ 基础
+    # ------------------------------------------------------------ 落点
 
-    def line(self, text: str = "") -> None:
-        print(text)
+    def _write(self, level: str, text: str = "") -> None:
+        for line in str(text).splitlines():
+            if not line.strip():
+                continue
+            if self.log is not None:
+                try:
+                    self.log(level, line)
+                    continue
+                except Exception:  # noqa: BLE001 - 日志失败时退回直接输出
+                    pass
+            print(line)
 
     def _paint(self, kind: str, text: str) -> str:
         if not self.color:
             return text
         return f"{COLORS.get(kind, '')}{text}{RESET}"
 
+    # ------------------------------------------------------------ 基础
+
+    def line(self, text: str = "") -> None:
+        self._write("INFO", text)
+
     def ok(self, message: str) -> None:
         if self.json_mode:
             if not self._emitted:
                 self.emit({"ok": True, "message": message})
             return
-        print(f"{self._paint('ok', '✔')} {message}")
+        self._write("INFO", f"{self._paint('ok', '✔')} {message}")
 
     def warn(self, message: str) -> None:
         if self.json_mode:
             if not self._emitted:
                 self.emit({"ok": True, "warning": message})
             return
-        print(f"{self._paint('warn', '!')} {message}")
+        self._write("WARN", f"{self._paint('warn', '!')} {message}")
 
     def error(self, message: str, hint: str | None = None) -> None:
         if self.json_mode:
             self.emit({"ok": False, "error": message, "hint": hint})
             return
-        print(f"{self._paint('error', '✘')} {message}")
+        self._write("ERROR", f"{self._paint('error', '✘')} {message}")
         if hint:
-            print(f"  {self._paint('info', '提示')}：{hint}")
+            self._write("INFO", f"  {self._paint('info', '提示')}：{hint}")
 
     def note(self, message: str) -> None:
         if self.json_mode:
             return
-        prefix = self._paint("info", "·")
-        print(f"{prefix} {message}")
+        self._write("INFO", f"{self._paint('info', '·')} {message}")
 
     def emit(self, payload) -> None:
-        print(json.dumps(payload, ensure_ascii=False, default=_default, indent=2))
+        text = json.dumps(payload, ensure_ascii=False, default=_default, indent=2)
+        print(text)
         self._emitted = True
-
-    # ------------------------------------------------------------ 结构化
+        if self.log is not None:
+            try:
+                # 原始 JSON 已直接打印，这里只留审计副本，避免控制台重复
+                self.log("INFO", text, {"console": False, "event": "cli.json"})
+            except Exception:  # noqa: BLE001
+                pass
 
     def data(self, payload) -> None:
-        """命令的统一出口：JSON 模式直接打印，否则由调用方再转表格。"""
         if self.json_mode:
             self.emit(payload)
+
+    # ------------------------------------------------------------ 结构化
 
     def table(self, headers: list[str], rows: list[list], *, align: list[str] | None = None) -> None:
         if self.json_mode:
@@ -158,7 +183,7 @@ class Output:
                 self.emit({"columns": headers, "rows": rows})
             return
         if not rows:
-            print(f"{self._paint('info', '·')} 没有匹配的数据")
+            self._write("INFO", f"{self._paint('info', '·')} 没有匹配的数据")
             return
         cells = [[truncate(item, 46) for item in row] for row in rows]
         widths = [text_width(header) for header in headers]
@@ -169,10 +194,12 @@ class Output:
         header_line = "  ".join(
             self._paint("info", pad(header, widths[index])) for index, header in enumerate(headers)
         )
-        print(header_line)
-        print(self._paint("info", "─" * min(120, sum(widths) + 2 * (len(headers) - 1))))
+        self._write("INFO", header_line)
+        self._write("INFO", "─" * min(120, sum(widths) + 2 * (len(headers) - 1)))
         for row in cells:
-            print("  ".join(pad(cell, widths[index], aligns[index]) for index, cell in enumerate(row)))
+            self._write(
+                "INFO", "  ".join(pad(cell, widths[index], aligns[index]) for index, cell in enumerate(row))
+            )
 
     def kv(self, items: dict, title: str | None = None) -> None:
         if self.json_mode:
@@ -180,20 +207,17 @@ class Output:
                 self.emit(items)
             return
         if title:
-            print(self._paint("info", title))
+            self._write("INFO", self._paint("info", title))
         width = max((text_width(str(key)) for key in items), default=0)
         for key, value in items.items():
-            print(f"{pad(str(key), width)}  {value}")
+            self._write("INFO", f"{pad(str(key), width)}  {value}")
 
     def section(self, title: str) -> None:
         if self.json_mode:
             return
-        print()
-        if self.color:
-            print(f"{BOLD}{title}{RESET}")
-        else:
-            print(title)
-        print(self._paint("info", "─" * min(60, max(12, text_width(title)))))
+        text = f"{BOLD}{title}{RESET}" if self.color else title
+        self._write("INFO", text)
+        self._write("INFO", self._paint("info", "─" * min(60, max(12, text_width(title)))))
 
 
 def _default(value):

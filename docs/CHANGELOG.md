@@ -12,6 +12,20 @@
 
 ---
 
+## [0.6.4] - 2026-12-21
+
+### Changed
+- **所有 CLI 输出统一为日志**：交互 shell、`shell -c`、`serve shell` 以及 `run-task` / `check` / `forget` / `restore` / `reload` / `upgrade` / `reset-password` 的文本输出全部改走 `app/observability`，不再有裸 `print`。
+  - 统一头部：`[2026-12-21 00:39:49] [INFO] [cli] [cli.output] 内容`（`[时间] [级别] [模块] [事件] 内容`）；
+  - 输出同时落 DuckDB 与 `app.log`，可用 `logs tail` / `logs query` / 日志面板检索；
+  - `--json` 单次模式保持纯净：关闭控制台落点，JSON 原样打印，仅留一条 `extra.console=false` 的审计副本。
+- **最大并发备份数默认改为 1**（避免多个任务同时触发 VSS 冲突），仍可在设置页「系统 → 最大并发备份数」调整为 1~16，保存后立即生效。
+
+### Added
+- `LoggingManager.enable_console()` / `LogStore.enable_console()`：确保控制台落点存在，`RB_LOG_CONSOLE=0` 也不会让 CLI 命令输出消失。
+
+---
+
 ## [0.6.3] - 2026-12-20
 
 ### Added

@@ -116,8 +116,8 @@
           <label class="field"><span>面板访问地址（用于邮件链接）</span><input class="input mono" id="sys-base-url" placeholder="http://127.0.0.1:8000"></label>
           <label class="field">
             <span>最大并发备份数</span>
-            <input class="input" type="number" id="sys-concurrency" min="1" max="16" value="2">
-            <small class="dim">1~16，保存后立即生效；正在执行的备份不会被中断</small>
+            <input class="input" type="number" id="sys-concurrency" min="1" max="16" value="1">
+            <small class="dim">1~16，默认 1（避免多个备份同时触发 VSS 冲突）；保存后立即生效，正在执行的备份不会被中断</small>
           </label>
         </div>
         <button class="btn btn-primary" data-action="save-system">保存系统设置</button>

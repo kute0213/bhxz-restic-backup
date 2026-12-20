@@ -1,13 +1,11 @@
 """交互式命令控制台：读取终端指令、做别名展开，再交给命令模块执行。
 
-日志隔离：进入控制台前会以 `console=False` 启动日志管理器，异步日志只写入
-`data/logs/app.duckdb` 与 `app.log`，不会插到提示符中间；需要看日志请用
-`logs tail` / `logs query` 这类命令，输出顺序完全可控。
+所有文本输出统一经过日志模块（模块 cli）：控制台由日志落点打印
+`[时间] [级别] [cli] [事件] 内容`，同时写入 DuckDB 与 app.log，可在面板检索。
 """
 
 from __future__ import annotations
 
-import contextlib
 import difflib
 import os
 import re
@@ -23,7 +21,6 @@ from app.cli.output import Output
 HISTORY_FILE = settings.CACHE_DIR / "shell_history"
 PROMPT = ""  # 不显示提示符：直接输入命令即可（MCSM / Agent 下发时更干净）
 _SECRET_PATTERN = re.compile(r"(--password\s+)\S+", re.IGNORECASE)
-_ANSI_PATTERN = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
 def _sanitize_command(text: str) -> str:
@@ -31,46 +28,19 @@ def _sanitize_command(text: str) -> str:
     return _SECRET_PATTERN.sub(r"\1******", text)
 
 
-def _trim_output(text: str, limit: int = 2000) -> str:
-    clean = _ANSI_PATTERN.sub("", text or "").strip()
-    clean = re.sub(r"\n{3,}", "\n\n", clean)
-    return clean[:limit] + ("…" if len(clean) > limit else "")
+def _log_sink(store):
+    """把 CLI 输出接到日志模块：每条文本一行日志，控制台由日志落点统一打印。"""
 
+    def sink(level: str, message: str, extra: dict | None = None) -> None:
+        data = dict(extra or {})
+        console = data.pop("console", True)
+        event = data.pop("event", "cli.output")
+        payload = {"source": "shell", **data}
+        if not console:
+            payload["console"] = False
+        store.log(level, "cli", event, message, extra=payload)
 
-class _TeeWriter:
-    """把 print 输出同时写回终端并留一份副本，用于命令结果审计。"""
-
-    def __init__(self, stream) -> None:
-        self._stream = stream
-        self._chunks: list[str] = []
-        self._size = 0
-
-    def write(self, text: str) -> int:
-        self._chunks.append(text)
-        self._size += len(text)
-        # 长命令（如 logs watch）只保留最近 100KB，避免内存无上限增长
-        while self._size > 100_000 and len(self._chunks) > 1:
-            self._size -= len(self._chunks.pop(0))
-        return self._stream.write(text)
-
-    def flush(self) -> None:
-        try:
-            self._stream.flush()
-        except Exception:  # noqa: BLE001
-            pass
-
-    def isatty(self) -> bool:
-        return bool(getattr(self._stream, "isatty", lambda: False)())
-
-    def fileno(self):
-        return self._stream.fileno()
-
-    @property
-    def encoding(self) -> str:
-        return getattr(self._stream, "encoding", "utf-8")
-
-    def text(self) -> str:
-        return "".join(self._chunks)
+    return sink
 
 
 def _install_prompt_hook():
@@ -159,7 +129,7 @@ def _setup_readline(registry: Registry):
 
 
 def _audit(ctx: Context, level: str, event: str, message: str, extra: dict | None = None) -> None:
-    """写命令审计日志：只进文件与数据库，不重复打印到控制台。"""
+    """写命令审计日志（与其他输出一样经过日志模块，带统一前缀）。"""
     store = getattr(ctx.services, "log_store", None)
     if store is None:
         return
@@ -169,7 +139,7 @@ def _audit(ctx: Context, level: str, event: str, message: str, extra: dict | Non
             "cli",
             event,
             message[:4000],
-            extra={"console": False, "source": "shell", **(extra or {})},
+            extra={"source": "shell", **(extra or {})},
         )
     except Exception:  # noqa: BLE001 - 审计失败不能影响命令本身
         pass
@@ -228,18 +198,21 @@ def execute_line(ctx: Context, line: str) -> None:
     ctx.yes = yes or previous_yes
     ctx.out.begin()
 
-    # ---- 命令审计：命令本身与返回结果都写入日志（不重复打印到控制台） ----
+    # ---- 命令审计：命令、输出、结果全部经过日志模块 ----
     command_text = _sanitize_command(" ".join(tokens))
 
     def audit(level: str, event: str, message: str, extra: dict | None = None) -> None:
-        return _audit(ctx, level, event, message, extra)
+        data = {"source": "shell"}
+        if json_mode:
+            # JSON 输出必须保持纯净：审计记录只落库，不打印前缀
+            data["console"] = False
+        data.update(extra or {})
+        return _audit(ctx, level, event, message, data)
 
     audit("INFO", "cli.command", f"执行命令：{command_text}")
-    tee = _TeeWriter(sys.stdout)
     started = time.time()
     try:
-        with contextlib.redirect_stdout(tee):
-            command.handler(ctx, argv)
+        command.handler(ctx, argv)
     except SystemExit:
         audit(
             "INFO",
@@ -249,26 +222,26 @@ def execute_line(ctx: Context, line: str) -> None:
         )
         raise
     except CliError as exc:
-        output = _trim_output(tee.text())
         detail = f"命令失败：{command_text}｜{exc.message}"
         if exc.hint:
             detail += f"｜提示：{exc.hint}"
-        if output:
-            detail += f"｜输出：{output}"
         audit("WARN", "cli.command.failed", detail, {"duration_ms": int((time.time() - started) * 1000)})
         raise
     except Exception as exc:  # noqa: BLE001
-        output = _trim_output(tee.text())
-        detail = f"命令异常：{command_text}｜{type(exc).__name__}: {exc}"
-        if output:
-            detail += f"｜输出：{output}"
-        audit("ERROR", "cli.command.failed", detail, {"duration_ms": int((time.time() - started) * 1000)})
+        audit(
+            "ERROR",
+            "cli.command.failed",
+            f"命令异常：{command_text}｜{type(exc).__name__}: {exc}",
+            {"duration_ms": int((time.time() - started) * 1000)},
+        )
         raise
     else:
-        output = _trim_output(tee.text())
-        message = f"命令完成：{command_text}"
-        message += f"｜结果：\n{output}" if output else "｜无输出"
-        audit("INFO", "cli.command.done", message, {"duration_ms": int((time.time() - started) * 1000)})
+        audit(
+            "INFO",
+            "cli.command.done",
+            f"命令完成：{command_text}｜耗时 {int((time.time() - started) * 1000)} ms",
+            {"duration_ms": int((time.time() - started) * 1000)},
+        )
     finally:
         ctx.out.json_mode = previous_json
         ctx.yes = previous_yes
@@ -279,12 +252,12 @@ def run_shell(
     once: str | None = None,
     json_mode: bool = False,
     panel_url: str | None = None,
-    console_logs: bool = False,
     keep_alive_on_eof: bool = False,
 ) -> int:
     """返回值：0=正常/exit，1=异常，2=参数错误，3=输入被关闭但需保持面板运行。"""
     registry = build_registry()
-    out = Output(json_mode=json_mode, color=sys.stdout.isatty())
+    store = getattr(services, "log_store", None)
+    out = Output(json_mode=json_mode, color=sys.stdout.isatty(), log=_log_sink(store) if store else None)
     ctx = Context(services=services, registry=registry, out=out)
     readline = _setup_readline(registry) if once is None else None
 
@@ -298,19 +271,15 @@ def run_shell(
         except Exception as exc:  # noqa: BLE001
             out.error(f"执行失败：{type(exc).__name__}: {exc}")
             if os.environ.get("RB_CLI_TRACE"):
-                traceback.print_exc()
+                out.line(traceback.format_exc())
             return 1
 
     out.line(f"Restic 备份控制台 v{settings.VERSION}")
     if panel_url:
         out.line(f"面板地址：{panel_url}（与 shell 同进程运行，退出 shell 即停止面板）")
     out.line(f"数据目录：{settings.DATA_DIR}")
-    if console_logs:
-        out.line("输入 help 查看命令，help <命令> 查看用法，exit 退出。日志继续输出到控制台，历史日志用 logs tail 查看。")
-    else:
-        out.line("输入 help 查看命令，help <命令> 查看用法，exit 退出。异步日志只写文件与数据库，用 logs tail 查看。")
-    if console_logs:
-        _install_prompt_hook()
+    out.line("输入 help 查看命令，help <命令> 查看用法，exit 退出。所有输出均带日志前缀并写入日志库，可用 logs tail 查看。")
+    _install_prompt_hook()
     try:
         while True:
             try:
@@ -330,7 +299,7 @@ def run_shell(
             except Exception as exc:  # noqa: BLE001 - 控制台不能因为单条命令崩溃
                 out.error(f"执行失败：{type(exc).__name__}: {exc}")
                 if os.environ.get("RB_CLI_TRACE"):
-                    traceback.print_exc()
+                    out.line(traceback.format_exc())
     finally:
         try:
             from app.observability import set_console_hook

@@ -7,7 +7,7 @@ import socket
 from pathlib import Path
 
 APP_NAME = "restic-backup"
-VERSION = "0.6.3"
+VERSION = "0.6.4"
 
 ADMIN_USERNAME = os.environ.get("RB_ADMIN_USERNAME", "admin")
 DEFAULT_ADMIN_PASSWORD = os.environ.get("RB_ADMIN_PASSWORD", "admin1324")
@@ -68,7 +68,7 @@ def default_app_config() -> dict:
         "app": {
             "hostname": socket.gethostname(),
             "timezone": "Asia/Shanghai",
-            "max_concurrent_tasks": int(os.environ.get("RB_MAX_CONCURRENT", "2")),
+            "max_concurrent_tasks": int(os.environ.get("RB_MAX_CONCURRENT", "1")),
             "task_timeout_minutes": 360,
             "admin_username": ADMIN_USERNAME,
             "session_timeout_hours": SESSION_TIMEOUT_HOURS,

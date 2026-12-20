@@ -8,14 +8,13 @@ from app.observability.record import LogRecord, format_ts
 
 
 class TextFormatter:
-    """单行文本：`2026-12-20 20:00:00 INFO  backup  backup.start  开始备份`。"""
+    """单行文本：`[2026-12-21 00:39:49] [INFO] [config] [config.reloaded] 配置已重载`。"""
 
     def format(self, record: LogRecord) -> str:
-        parts = [format_ts(record.ts), record.level.label.ljust(5), record.module, record.event]
+        head = f"[{format_ts(record.ts)}] [{record.level.label}] [{record.module}] [{record.event}]"
         if record.run_id:
-            parts.append(f"run#{record.run_id}")
-        head = " ".join(parts)
-        return f"{head} | {record.message}"
+            head += f" [run#{record.run_id}]"
+        return f"{head} {record.message}"
 
     def format_many(self, records: list[LogRecord]) -> str:
         return "\n".join(self.format(record) for record in records) + "\n"

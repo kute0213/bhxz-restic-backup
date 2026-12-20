@@ -19,14 +19,53 @@ def build_app():
     return create_app(start_services=True)
 
 
+def emit(services, level: str, event: str, message: str, module: str = "cli") -> None:
+    """CLI 输出统一入口：一律经日志模块，带 `[时间] [级别] [模块] [事件]` 前缀。"""
+    store = getattr(services, "log_store", None)
+    if store is None:
+        return
+    store.log(level, module, event, message)
+
+
+def open_logging(console: bool = True):
+    """只启动日志模块，供不需要业务服务的命令（upgrade / reset-password）使用。"""
+    from app.storage import config_store
+    from app.storage.log_store import LogStore
+
+    cfg = (config_store.load_app_config() or {}).get("logging", {})
+    store = LogStore(
+        cfg.get("duckdb_file") or settings.DUCKDB_FILE,
+        int(cfg.get("retention_days", 180)),
+        cfg.get("level", "INFO"),
+    )
+    store.start(console=console)
+    return store
+
+
+def log_upgrade(services, summary: dict) -> None:
+    """自动升级摘要统一走日志（无变化时不输出）。"""
+    if not summary.get("changed"):
+        return
+    emit(
+        services,
+        "INFO",
+        "cli.upgrade",
+        f"自动升级：app.yaml 补 {len(summary.get('app_config') or [])} 个键，"
+        f"{len(summary.get('tasks') or {})} 个任务配置已补齐默认值",
+    )
+
+
 def build_offline_services():
     """CLI 单次操作用：不启动调度器，只启动日志与配置。"""
     from app.services import Services
 
-    bootstrap.prepare()
+    prepared = bootstrap.prepare()
     services = Services()
-    services.log_store.start()
+    # CLI 的所有输出本身就是日志，控制台落点必须开启
+    services.log_store.start(console=True)
     services.task_service.reload(force=True)
+    emit(services, "INFO", "cli.data_dir", f"数据目录：{settings.DATA_DIR}")
+    log_upgrade(services, prepared.get("upgrade") or {})
     return services
 
 
@@ -37,7 +76,11 @@ def wait_run(services, run_id: int, timeout: int = 24 * 3600, follow_prune: bool
         run = dao.get_run(run_id)
         if run and run["status"] != last_status:
             last_status = run["status"]
-            print(f"[{run['status']}] run #{run_id} {run['kind']} {run['error_code'] or ''}", flush=True)
+            level = "ERROR" if run["status"] in ("failed", "interrupted") else "INFO"
+            detail = f"运行 #{run_id} {run['kind']} → {run['status']}"
+            if run.get("error_code"):
+                detail += f"（{run['error_code']}）"
+            emit(services, level, "cli.run.status", detail)
         if run and run["status"] in ("success", "failed", "partial", "canceled", "interrupted"):
             if follow_prune and run["kind"] == "forget" and run["status"] == "success":
                 return run
@@ -49,11 +92,13 @@ def wait_run(services, run_id: int, timeout: int = 24 * 3600, follow_prune: bool
 def cmd_serve(args: argparse.Namespace) -> int:
     app = build_app()
     services = app.extensions["services"]
-    env = services.environment
-    print(f"restic: {env.get('restic', {}).get('version') or '未找到'}")
-    print(f"管理员权限: {'是' if env.get('is_admin') else '否'}")
-    print(f"统一备份位置: {services.app_config['paths']['backup_root']}")
-    print(f"面板地址: http://{args.host}:{args.port}")
+    emit(
+        services,
+        "INFO",
+        "cli.serve",
+        f"统一备份位置：{services.app_config['paths']['backup_root']}",
+    )
+    emit(services, "INFO", "cli.serve", f"面板地址：http://{args.host}:{args.port}")
 
     if args.mode == "shell":
         # serve + shell：面板在后台线程常驻，前台提供命令控制台，日志继续输出到控制台
@@ -63,18 +108,18 @@ def cmd_serve(args: argparse.Namespace) -> int:
 
             server = create_server(app, host=args.host, port=args.port, threads=max(8, args.threads))
             threading.Thread(target=server.run, name="rb-panel", daemon=True).start()
-            print("面板已在后台启动，可直接在控制台执行命令；退出 shell 将同时停止面板。")
+            services.log_store.enable_console()
+            emit(services, "INFO", "cli.serve", "面板已在后台启动，可直接在控制台执行命令；退出 shell 将同时停止面板。")
             from app.cli import run_shell
 
             code = run_shell(
                 services,
                 panel_url=f"http://{args.host}:{args.port}",
-                console_logs=True,
                 keep_alive_on_eof=True,
             )
             if code == 3:
                 # stdin 被关闭（例如 MCSM 以 DEVNULL 启动）：保持面板常驻，等待进程被终止
-                print("标准输入已关闭，面板继续运行；如需停止请终止进程。", flush=True)
+                emit(services, "INFO", "cli.serve", "标准输入已关闭，面板继续运行；如需停止请终止进程。")
                 threading.Event().wait()
             return code
         finally:
@@ -102,11 +147,15 @@ def cmd_run_task(args: argparse.Namespace) -> int:
     try:
         run_id = services.backup_service.start(args.task_id, trigger="cli", full=True if args.full else None)
         run = wait_run(services, run_id)
-        print(
-            f"结果: {run.get('status')} 快照={run.get('snapshot_id') or '-'} "
-            f"新增={run.get('files_new')} 文件 数据={run.get('data_added')} 字节"
+        ok = run.get("status") in ("success", "partial")
+        emit(
+            services,
+            "INFO" if ok else "ERROR",
+            "cli.run.done",
+            f"备份结果：{run.get('status')}　快照={run.get('snapshot_id') or '-'}　"
+            f"新增={run.get('files_new')} 文件　数据={run.get('data_added')} 字节",
         )
-        return 0 if run.get("status") in ("success", "partial") else 1
+        return 0 if ok else 1
     finally:
         services.shutdown()
 
@@ -116,8 +165,14 @@ def cmd_check(args: argparse.Namespace) -> int:
     try:
         run_id = services.verify_service.start_check(args.task_id, args.subset, trigger="cli")
         run = wait_run(services, run_id)
-        print(f"校验结果: {run.get('status')} {run.get('error_message') or ''}")
-        return 0 if run.get("status") == "success" else 1
+        ok = run.get("status") == "success"
+        emit(
+            services,
+            "INFO" if ok else "ERROR",
+            "cli.check.done",
+            f"校验结果：{run.get('status')} {run.get('error_message') or ''}".rstrip(),
+        )
+        return 0 if ok else 1
     finally:
         services.shutdown()
 
@@ -127,8 +182,14 @@ def cmd_forget(args: argparse.Namespace) -> int:
     try:
         run_id = services.retention_service.start(args.task_id, trigger="cli", prune=not args.no_prune)
         run = wait_run(services, run_id)
-        print(f"清理结果: {run.get('status')} {run.get('error_message') or ''}")
-        return 0 if run.get("status") == "success" else 1
+        ok = run.get("status") == "success"
+        emit(
+            services,
+            "INFO" if ok else "ERROR",
+            "cli.forget.done",
+            f"清理结果：{run.get('status')} {run.get('error_message') or ''}".rstrip(),
+        )
+        return 0 if ok else 1
     finally:
         services.shutdown()
 
@@ -144,40 +205,53 @@ def cmd_restore(args: argparse.Namespace) -> int:
             strip_components=not args.keep_structure,
         )
         run = wait_run(services, result["run_id"])
-        print(f"恢复结果: {run.get('status')} → {result['target_dir']}")
-        return 0 if run.get("status") == "success" else 1
+        ok = run.get("status") == "success"
+        emit(
+            services,
+            "INFO" if ok else "ERROR",
+            "cli.restore.done",
+            f"恢复结果：{run.get('status')} → {result['target_dir']}",
+        )
+        return 0 if ok else 1
     finally:
         services.shutdown()
 
 
 def cmd_upgrade(args: argparse.Namespace) -> int:
     summary = upgrade.run(dry_run=args.dry_run)
-    prefix = "[预演] " if args.dry_run else ""
-    print(f"{prefix}配置结构版本：{summary['config_version']}")
-    if summary["app_config"]:
-        print(f"{prefix}app.yaml 补键：{', '.join(summary['app_config'])}")
-    if summary["tasks"]:
-        for task_id, keys in summary["tasks"].items():
-            print(f"{prefix}任务 {task_id} 补键：{', '.join(keys)}")
-    database = summary["database"]
-    print(
-        f"{prefix}数据库：SQLite={'就绪' if database['sqlite'] else '待初始化'} "
-        f"DuckDB={'就绪' if database['duckdb'] else '待初始化'}"
-        + (f" 错误：{database['error']}" if database.get("error") else "")
-    )
-    if not summary["changed"]:
-        print(f"{prefix}配置已是最新，无需变更")
-    return 0
+    store = open_logging()
+    try:
+        prefix = "[预演] " if args.dry_run else ""
+        store.info("cli", "cli.upgrade", f"{prefix}配置结构版本：{summary['config_version']}")
+        if summary["app_config"]:
+            store.info("cli", "cli.upgrade", f"{prefix}app.yaml 补键：{', '.join(summary['app_config'])}")
+        for task_id, keys in (summary["tasks"] or {}).items():
+            store.info("cli", "cli.upgrade", f"{prefix}任务 {task_id} 补键：{', '.join(keys)}")
+        database = summary["database"]
+        detail = (
+            f"{prefix}数据库：SQLite={'就绪' if database['sqlite'] else '待初始化'} "
+            f"DuckDB={'就绪' if database['duckdb'] else '待初始化'}"
+        )
+        if database.get("error"):
+            store.warn("cli", "cli.upgrade", f"{detail} 错误：{database['error']}")
+        else:
+            store.info("cli", "cli.upgrade", detail)
+        if not summary["changed"]:
+            store.info("cli", "cli.upgrade", f"{prefix}配置已是最新，无需变更")
+        return 0
+    finally:
+        store.stop()
 
 
 def cmd_shell(args: argparse.Namespace) -> int:
-    """交互式命令控制台：日志控制台落点关闭，命令输出顺序完全可控。"""
+    """交互式命令控制台：所有输出经过日志模块，带统一前缀。"""
     from app.cli import run_shell
     from app.services import Services
 
     bootstrap.prepare()
     services = Services()
-    services.start(console=False)
+    # 输出即日志：单次 JSON 模式必须保持纯净，其余场景开启控制台落点
+    services.start(console=False if (args.exec and args.json) else True)
     try:
         return run_shell(services, once=args.exec, json_mode=args.json)
     finally:
@@ -189,11 +263,16 @@ def cmd_reload(_args: argparse.Namespace) -> int:
     try:
         result = services.task_service.reload(force=True)
         if not result.get("ok"):
-            print("重载失败：")
+            emit(services, "ERROR", "cli.reload.failed", "配置重载失败：")
             for error in result.get("errors", []):
-                print(f"  - {error}")
+                emit(services, "ERROR", "cli.reload.failed", f"  - {error}")
             return 1
-        print(f"重载完成：新增 {result['added']} 更新 {result['updated']} 移除 {result['removed']}")
+        emit(
+            services,
+            "INFO",
+            "cli.reload",
+            f"配置重载完成：新增 {result['added']} 更新 {result['updated']} 移除 {result['removed']}",
+        )
         return 0
     finally:
         services.shutdown()
@@ -203,17 +282,21 @@ def cmd_reset_password(args: argparse.Namespace) -> int:
     from app.security import auth
 
     bootstrap.prepare()
-    password = args.password
-    if not password:
-        import getpass
+    store = open_logging()
+    try:
+        password = args.password
+        if not password:
+            import getpass
 
-        password = getpass.getpass("新的管理员密码：")
-    if len(password) < 8:
-        print("密码至少 8 位")
-        return 1
-    auth.reset_admin_password(password)
-    print("管理员密码已重置，请用新密码登录面板")
-    return 0
+            password = getpass.getpass("新的管理员密码：")
+        if len(password) < 8:
+            store.warn("cli", "cli.password", "管理员密码至少 8 位")
+            return 1
+        auth.reset_admin_password(password)
+        store.info("cli", "cli.password", "管理员密码已重置，请用新密码登录面板")
+        return 0
+    finally:
+        store.stop()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -274,17 +357,7 @@ def main(argv: list[str] | None = None) -> int:
     reset.set_defaults(func=cmd_reset_password)
 
     args = parser.parse_args(argv)
-    quiet = args.command == "shell" and bool(getattr(args, "exec", None))
-    if not quiet:
-        print(f"数据目录：{settings.DATA_DIR}")
-    if args.command != "upgrade" and not quiet:
-        # 所有命令运行前统一执行自动升级（幂等，只补缺失键）
-        summary = upgrade.run()
-        if summary["changed"]:
-            print(
-                f"自动升级：app.yaml 补 {len(summary['app_config'])} 个键，"
-                f"{len(summary['tasks'])} 个任务配置已补齐默认值"
-            )
+    # 自动升级由 bootstrap.prepare() 统一执行（幂等），其摘要也经日志模块输出
     return int(args.func(args) or 0)
 
 

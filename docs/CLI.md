@@ -26,16 +26,26 @@ python cli.py serve shell           :: 面板 + 控制台同进程（MCSM 推荐
 
 ## 1. 日志与控制台
 
-两种运行方式的日志行为不同：
+控制台的**每一行输出都是一条日志**，统一经过 `app/observability`，格式固定为：
+
+```
+[2026-12-21 00:39:49] [INFO] [cli] [cli.output] 版本 0.6.4
+[2026-12-21 00:39:49] [INFO] [cli] [cli.command] 执行命令：version
+[2026-12-21 00:39:49] [INFO] [app] [app.started] 服务启动：restic=0.19.0，管理员权限=是，数据目录=...
+```
+
+- 字段顺序：`[时间] [级别] [模块] [事件] 内容`，有运行上下文时事件后追加 `[run#<id>]`；
+- 因此命令输出、命令审计、服务启动提示都会出现在同一套日志里，`logs tail` / `logs query` / 日志面板可直接检索；
+- 文本、表格、KV 逐行成日志（事件 `cli.output`），级别随内容变化：正常 INFO、告警 WARN、失败 ERROR；
+- `--json` 单次模式例外：为保证脚本可解析，JSON 直接打印原始内容，控制台日志落点关闭，仅留一条 `extra.console=false` 的审计副本。
 
 | 启动方式 | 控制台日志 | 适用场景 |
 |---|---|---|
-| `python cli.py shell` | 关闭（只写 DuckDB 与 `app.log`），终端只出现命令输出 | 纯交互运维，输出最干净 |
-| `python cli.py serve shell` | 保留，与控制台输出一起打印（终端会自动重绘输入行） | MCSM 托管、Agent 管理，日志需被采集 |
+| `python cli.py shell` | 开启（输出即日志，同时写 DuckDB 与 `app.log`） | 纯交互运维，可回看全部输出 |
+| `python cli.py serve shell` | 开启，与控制台输出一致（终端会自动重绘输入行） | MCSM 托管、Agent 管理，日志需被采集 |
+| `python cli.py shell -c "..." --json` | 关闭，stdout 只有 JSON | 脚本 / 监控采集 |
 
-独立 `shell` 模式下，异步日志不会再插进终端提示符中间；需要看日志时使用
-`logs tail` / `logs query` / `logs watch`，输出顺序完全由命令控制。组合模式下日志照常输出，
-历史查询仍然可用同一组命令。
+`RB_LOG_CONSOLE=0` 只影响常驻面板的控制台输出；CLI 会自动补齐控制台落点，保证命令输出可见。
 
 ### 命令审计日志
 
@@ -44,11 +54,20 @@ python cli.py serve shell           :: 面板 + 控制台同进程（MCSM 推荐
 | 事件 | 级别 | 内容 |
 |---|---|---|
 | `cli.command` | INFO | `执行命令：<命令>` |
-| `cli.command.done` | INFO | `命令完成：<命令>｜结果：<终端输出，最多 2000 字>` |
-| `cli.command.failed` | WARN/ERROR | 失败或未知命令 + 提示 + 已产生的输出 |
+| `cli.command.done` | INFO | `命令完成：<命令>｜耗时 <n> ms` |
+| `cli.command.failed` | WARN/ERROR | 失败或未知命令 + 提示 + 耗时 |
+
+单次命令（`run-task` / `check` / `forget` / `restore` / `reload` / `upgrade` / `reset-password`）同样经过日志模块：
+
+| 事件 | 内容 |
+|---|---|
+| `cli.data_dir` | 数据目录 |
+| `cli.run.status` / `cli.run.done` | 运行状态变化与最终结果（快照、文件数、数据量） |
+| `cli.check.done` / `cli.forget.done` / `cli.restore.done` | 校验、清理、恢复结果 |
+| `cli.reload` / `cli.upgrade` | 配置重载与自动升级摘要 |
+| `cli.password` | 管理员密码重置结果（不含明文） |
 
 - `--password` 等口令参数在落日志前自动替换为 `******`；
-- 审计记录带 `extra.console=false`，`serve shell` 模式下只写文件与 DuckDB，不会与终端输出重复；
 - 查询示例：`logs query --q cli --size 20`、`logs tail --q 命令完成`、`logs stats --q cli`。
 
 ## 2. 命令总览
