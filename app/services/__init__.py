@@ -50,8 +50,8 @@ class Services:
 
     # ------------------------------------------------------------ 生命周期
 
-    def start(self) -> None:
-        self.log_store.start()
+    def start(self, console: bool | None = None) -> None:
+        self.log_store.start(console=console)
         self.environment = bootstrap.environment(self.app_config["restic"].get("executable", "restic"))
         self.task_service.reload(force=True)
         self.scheduler_service.start()

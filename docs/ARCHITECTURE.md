@@ -103,6 +103,14 @@
 - **告警**：`alert_service` 只读取全局 `app_config.alerts` 与设置页收件人，不再读取任务内 `notify`。
 - **执行详情页**：`/runs/<id>`（页面 + `GET /api/runs/<id>`）展示状态、退出码、进度、关联快照、明细 JSON，并提供该运行的日志入口 `/logs?run_id=`。
 
+## 3.4 交互式 CLI（`app/cli`）
+
+- 入口：`python cli.py shell`（REPL）或 `shell -c "指令"`（单次执行），与面板共用同一套 `Services`，不经过 HTTP。
+- 分层：`registry.py`（命令对象、注册表、参数解析）→ `commands/*`（按领域拆分的处理函数）→ `helpers.py`（任务取用、确认、等待运行）→ `output.py`（表格/JSON/键值）。
+- 解析：先做内置别名与会话别名展开，再按 1~3 个 token 做最长前缀匹配（支持 `tasks plan add` 这类多词命令）；未知参数与命令给出可用提示而不抛栈。
+- 日志隔离：控制台以 `console=False` 启动日志管理器，异步日志只写文件与 DuckDB，命令输出顺序完全可控；`logs tail/query/watch` 是唯一日志出口。
+- 只读/写入边界：所有写操作都走 `TaskService`、`StorageService` 等既有服务，因此与面板共享校验、原子写、热重载与审计。
+
 ## 4. 请求处理链路（以"立即备份"为例）
 
 1. `POST /api/tasks/<id>/backup` → 鉴权 → 参数校验。

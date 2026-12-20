@@ -27,11 +27,15 @@ class LogStore:
 
     # ------------------------------------------------------------ 生命周期
 
-    def start(self) -> None:
+    def start(self, console: bool | None = None) -> None:
+        """启动日志管理器。
+
+        console=False 用于交互式控制台：只写文件与 DuckDB，避免异步日志插进提示符。
+        """
         manager = configure(
             min_level=self.min_level,
             db_path=self.path,
-            console=settings.LOG_TO_CONSOLE,
+            console=settings.LOG_TO_CONSOLE if console is None else console,
             log_file=self.path.with_name(settings.LOG_FILE.name),
         )
         manager.start()

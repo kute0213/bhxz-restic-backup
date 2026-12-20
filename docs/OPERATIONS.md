@@ -25,6 +25,9 @@ nssm start ResticBackup
 
 > 日志页使用 SSE 长连接，会占用一个 Waitress 工作线程。默认线程数 16，可用 `python cli.py serve --threads 32` 或环境变量 `RB_THREADS` 上调；若日志出现 `Task queue depth` 告警，说明并发请求已排队，应适当增加线程数。
 
+> 日常运维也可直接用 `python cli.py shell` 进入交互式控制台（备份、校验、清理、日志、设置等 60+ 命令），
+> 控制台模式会关闭日志的控制台落点，避免异步日志打断输入输出；详见 [CLI 手册](CLI.md)。
+
 ### 1.2 验证常驻
 
 ```powershell

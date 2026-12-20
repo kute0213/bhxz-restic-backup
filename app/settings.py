@@ -7,7 +7,7 @@ import socket
 from pathlib import Path
 
 APP_NAME = "restic-backup"
-VERSION = "0.5.2"
+VERSION = "0.6.0"
 
 ADMIN_USERNAME = os.environ.get("RB_ADMIN_USERNAME", "admin")
 DEFAULT_ADMIN_PASSWORD = os.environ.get("RB_ADMIN_PASSWORD", "admin1324")

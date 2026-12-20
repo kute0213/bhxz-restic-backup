@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""命令行入口：serve / run-task / check / restore / forget / reload / upgrade / reset-password。"""
+"""命令行入口：serve / shell / run-task / check / restore / forget / reload / upgrade / reset-password。"""
 
 from __future__ import annotations
 
@@ -139,6 +139,20 @@ def cmd_upgrade(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_shell(args: argparse.Namespace) -> int:
+    """交互式命令控制台：日志控制台落点关闭，命令输出顺序完全可控。"""
+    from app.cli import run_shell
+    from app.services import Services
+
+    bootstrap.prepare()
+    services = Services()
+    services.start(console=False)
+    try:
+        return run_shell(services, once=args.exec, json_mode=args.json)
+    finally:
+        services.shutdown()
+
+
 def cmd_reload(_args: argparse.Namespace) -> int:
     services = build_offline_services()
     try:
@@ -184,6 +198,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     serve.set_defaults(func=cmd_serve)
 
+    shell = sub.add_parser("shell", help="进入交互式命令控制台（推荐日常运维使用）")
+    shell.add_argument("-c", "--exec", default=None, help="只执行一条指令后退出")
+    shell.add_argument("--json", action="store_true", help="以 JSON 输出结果（配合 -c 适合脚本）")
+    shell.set_defaults(func=cmd_shell)
+
     run_task = sub.add_parser("run-task", help="立即备份一个任务（排障用）")
     run_task.add_argument("task_id")
     run_task.add_argument("--full", action="store_true", help="打全量基线")
@@ -223,8 +242,10 @@ def main(argv: list[str] | None = None) -> int:
     reset.set_defaults(func=cmd_reset_password)
 
     args = parser.parse_args(argv)
-    print(f"数据目录：{settings.DATA_DIR}")
-    if args.command != "upgrade":
+    quiet = args.command == "shell" and bool(getattr(args, "exec", None))
+    if not quiet:
+        print(f"数据目录：{settings.DATA_DIR}")
+    if args.command != "upgrade" and not quiet:
         # 所有命令运行前统一执行自动升级（幂等，只补缺失键）
         summary = upgrade.run()
         if summary["changed"]:

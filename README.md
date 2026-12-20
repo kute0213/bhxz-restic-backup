@@ -2,7 +2,7 @@
 
 restic 引擎 + Python 编排 + Flask 管理面板。增量去重备份、VSS 热备份、定时全量基线、保留策略、校验与恢复演练、失败邮件告警、MCSM 风格可视化面板。
 
-**当前版本：v0.5.2（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
+**当前版本：v0.6.0（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
 
 ## 快速导航
 
@@ -16,6 +16,7 @@ restic 引擎 + Python 编排 + Flask 管理面板。增量去重备份、VSS �
 | [docs/SECURITY.md](docs/SECURITY.md) | 源只读、路径防护、密钥与审计硬约束 |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | 常驻部署、告警规则、故障处理、灾备 |
 | [docs/VERIFICATION.md](docs/VERIFICATION.md) | Windows 首次并行验证与故障演练清单 |
+| [docs/CLI.md](docs/CLI.md) | 交互式 CLI 手册：全部命令、参数、别名与示例 |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | 更新日志 |
 
 ## 一句话安装
@@ -24,6 +25,7 @@ restic 引擎 + Python 编排 + Flask 管理面板。增量去重备份、VSS �
 winget install --id restic.restic -e
 pip install -r requirements.txt
 python cli.py serve     # http://127.0.0.1:8000  登录只需密码：admin1324
+python cli.py shell     # 交互式命令行控制台（Tab 补全、日志不打断输出）
 ```
 
 ## 核心约定
@@ -54,6 +56,7 @@ app/
 ├── storage/    # config_store(YAML) / sqlite(dao) / log_store(日志门面)
 ├── security/   # 单密码认证、Fernet 加密、路径防护
 ├── utils/      # 时间、字节、cron、任务锁、雪花 ID（snowflake.py）
+├── cli/        # 交互式命令控制台（registry / output / shell / commands）
 └── upgrade.py  # 自动升级：补配置缺省键、迁移旧任务结构、迁移数据库（cli.py 每个命令运行前执行）
 cli.py          # serve / run-task / check / forget / restore / reload / upgrade / reset-password
 update.py       # 一键更新：下载最新源码合并覆盖（data/ 强保护）+ 清理过时文件
@@ -65,6 +68,9 @@ update.py       # 一键更新：下载最新源码合并覆盖（data/ 强保�
 
 ```powershell
 python cli.py serve                    # 启动面板 + 主进程内调度
+python cli.py shell                    # 进入交互式控制台（推荐）
+python cli.py shell -c "status"        # 单次执行一条指令
+python cli.py shell -c "tasks list --json" --json
 python cli.py run-task prod-web        # 手动触发一次备份（按任务 backup.mode；加 --full 强制全量）
 python cli.py check prod-web --subset 5%
 python cli.py restore prod-web latest D:\restore\prod-web          # 默认拍平目录
