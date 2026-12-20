@@ -69,7 +69,7 @@ logging:
 | `logging.retention_days` | int | 是 | DuckDB 日志清理周期 |
 | `logging.level` | str | 是 | `DEBUG/INFO/WARN/ERROR`，低于该级别的日志在入队前丢弃 |
 | `logging.duckdb_file` | str | 是 | 结构化日志位置；同目录同时写 `app.log`（文本，2MB 轮转） |
-| 环境变量 `RB_LOG_CONSOLE` | — | 否 | 设为 `0` 关闭控制台日志（默认开启，NSSM/MCSM 可收集） |
+| 环境变量 `RB_LOG_CONSOLE` | — | 否 | 设为 `0` 关闭常驻面板的控制台日志（默认开启，NSSM/MCSM 可收集）；CLI 会自动补齐控制台落点以显示命令输出 |
 | `paths.backup_root` | str | 是 | **统一备份位置**，必须是绝对路径；默认模式任务的仓库自动取 `<backup_root>/<task_id>` |
 
 ### 1.1 统一备份位置（`backup_root`）
