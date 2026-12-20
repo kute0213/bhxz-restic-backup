@@ -42,6 +42,8 @@ python cli.py serve shell   # 面板 + 控制台同进程（MCSM 可下发命令
 - 每次运行都有独立的**执行详情页**（`/runs/<id>`）：状态、退出码、进度、快照、明细 JSON 与该运行日志入口；
 - 元数据 SQLite（`data/db`），结构化日志 DuckDB（`data/logs`），仓库密码默认 `data/passwords`，临时与导出在 `data/temp`、`data/exports`；
 - 日志面板走 **SSE 实时推送**（首帧 100 条，滚到顶部向上加载更早），任务/快照/运行记录统一分段加载；
+- **CLI 的所有输出都是日志**：统一头部 `[2026-12-21 00:39:49] [INFO] [cli] [cli.output] 内容`，同时写入 DuckDB 与 `app.log`，可用 `logs tail` 回看；`--json` 单次模式保持纯净；
+- **最大并发备份数默认 1**（避免多个备份同时触发 VSS 冲突），设置页「系统 → 最大并发备份数」可调 1~16，保存后立即生效；
 - 调度由面板主进程内的 APScheduler 承担（不另起进程、不用 Windows 计划任务），守护进程用 NSSM 保证存活；
 - 备份链路对源目录只读，验收阶段用 SHA256 清单证明零改动。
 
