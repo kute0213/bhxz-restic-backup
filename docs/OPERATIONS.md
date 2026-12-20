@@ -23,6 +23,8 @@ nssm start ResticBackup
 
 服务的作用只是让主进程持续存活与自动重启，**调度逻辑本身仍在主进程内**：任务注册、下次执行时间、排队与并发控制都由主进程内存态持有，不落系统计划任务。
 
+> 日志页使用 SSE 长连接，会占用一个 Waitress 工作线程。默认线程数 16，可用 `python cli.py serve --threads 32` 或环境变量 `RB_THREADS` 上调；若日志出现 `Task queue depth` 告警，说明并发请求已排队，应适当增加线程数。
+
 ### 1.2 验证常驻
 
 ```powershell

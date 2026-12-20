@@ -126,29 +126,21 @@ backup:
 # 执行计划列表：可自由添加多条，每条独立配置动作/cron/参数
 schedules:
   - id: "4129647616"
-    name: 每日增量
+    name: 每日备份
     enabled: true
-    action: backup                          # backup | full_backup | check | restore_test | forget
+    action: backup                          # backup | check | restore_test | forget
     cron: "0 3 * * *"
     timezone: "Asia/Shanghai"
-    mode: "incremental"                     # 仅 backup/full_backup 使用
     read_data_subset: null                  # 仅 check 使用
     prune: true                             # 仅 forget 使用
     verify_paths: []                        # 仅 restore_test 使用
   - id: "4129647617"
-    name: 每周全量
-    enabled: true
-    action: full_backup
-    cron: "0 4 * * 0"
-    timezone: "Asia/Shanghai"
-    mode: "full"
-  - id: "4129647618"
     name: 每周校验
     enabled: true
     action: check
     cron: "0 5 * * 6"
     read_data_subset: "5%"
-  - id: "4129647619"
+  - id: "4129647618"
     name: 每日清理
     enabled: true
     action: forget
@@ -190,7 +182,7 @@ retention:
 | `source_paths` | list[str] | 是 | ≥1；每项必须绝对路径且当前存在；不允许重复 |
 | `tags` | list[str] | 是 | 不允许空格；`full` 由系统在全量快照时自动追加 |
 | `host` | str \| null | 否 | 覆盖 `restic --host`；不允许空白字符 |
-| `backup.mode` | str | 是 | `incremental` / `full`；供「立即备份」与未单独指定 `mode` 的计划使用 |
+| `backup.mode` | str | 是 | `incremental` / `full`；**所有「备份」动作与「立即备份」都按它执行**，计划内不再单独选择 |
 | `backup.compression` | str | 是 | `auto` / `max` / `off` |
 | `backup.one_file_system` / `exclude_caches` / `skip_if_unchanged` | bool | 是 | 对应 restic 同名参数 |
 | `backup.exclude_larger` | str \| null | 否 | 如 `50M` / `2G` / `512K` |
@@ -199,10 +191,10 @@ retention:
 | `schedules[].id` | str | 否 | 缺省自动生成；`[A-Za-z0-9_-]{1,40}`，任务内唯一 |
 | `schedules[].name` | str | 否 | ≤80 字符，缺省「动作 + 序号」 |
 | `schedules[].enabled` | bool | 是 | 停用后不注册该计划 |
-| `schedules[].action` | str | 是 | `backup` / `full_backup` / `check` / `restore_test` / `forget` |
+| `schedules[].action` | str | 是 | `backup` / `check` / `restore_test` / `forget`；旧配置的 `full_backup` 自动归一为 `backup` |
 | `schedules[].cron` | str | 是 | 5 段标准 cron，最小间隔 5 分钟 |
 | `schedules[].timezone` | str | 否 | 缺省取 `app.timezone` |
-| `schedules[].mode` | str | 否 | 仅 `backup` 生效；`full_backup` 强制全量 |
+| `schedules[].mode` | — | 否 | **已废弃**：增量/全量统一由 `backup.mode` 决定，写了也会被忽略 |
 | `schedules[].read_data_subset` | str \| null | 否 | 仅 `check`；格式 `5%` / `1/3` / `256M` |
 | `schedules[].prune` | bool | 否 | 仅 `forget`；是否在 forget 后执行 prune |
 | `schedules[].verify_paths` | list[str] | 否 | 仅 `restore_test`；为空时只校验快照结构 |
@@ -274,7 +266,7 @@ password_file_effective = task.password_file  or  <passwords_root>/<task.id>.key
 | `0 4 * * 0` | 每周日 04:00 |
 | `0 6 1 * *` | 每月 1 日 06:00 |
 
-面板提供「快速预设」下拉直接填入常用表达式，并实时显示可读描述；不符合 5 段或间隔过密的表达式保存时直接拒绝。
+面板提供统一的 **cron 可视化编辑弹窗**（计划与保留策略共用）：先选模式（每天多个时间 / 每 N 小时 / 每 N 分钟 / 每周 / 每月 / 自定义），再填参数，弹窗实时显示生成的 cron 与可读描述；也能直接粘贴表达式到「自定义」。
 
 ---
 

@@ -79,7 +79,6 @@ def migrate_task_config(raw: dict) -> list[str]:
     if "schedules" not in raw:
         plans: list[dict] = []
         schedule = raw.get("schedule") if isinstance(raw.get("schedule"), dict) else {}
-        backup = raw.get("backup") if isinstance(raw.get("backup"), dict) else {}
         if schedule.get("cron"):
             plans.append(
                 {
@@ -88,19 +87,17 @@ def migrate_task_config(raw: dict) -> list[str]:
                     "action": "backup",
                     "cron": schedule["cron"],
                     "timezone": schedule.get("timezone") or None,
-                    "mode": backup.get("mode") or "incremental",
                 }
             )
         full = raw.get("full_backup") if isinstance(raw.get("full_backup"), dict) else {}
         if full.get("enabled") and full.get("cron"):
             plans.append(
                 {
-                    "name": "全量基线计划",
+                    "name": "原全量基线计划",
                     "enabled": True,
-                    "action": "full_backup",
+                    "action": "backup",
                     "cron": full["cron"],
                     "timezone": schedule.get("timezone") or None,
-                    "mode": "full",
                 }
             )
         verify = raw.get("verify") if isinstance(raw.get("verify"), dict) else {}

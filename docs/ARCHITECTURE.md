@@ -97,7 +97,7 @@
 ## 3.3 任务模型与调度（v0.5.0）
 
 - **任务 ID**：`app/utils/snowflake.py`（41 位毫秒 + 10 位 worker + 12 位序列），进程内互斥、时钟回拨钳制、worker 持久化到 `data/config/worker.id`；新建任务留空 ID 即自动生成。
-- **执行计划列表** `schedules[]`：每项 `{id, name, enabled, action, cron, timezone, mode, read_data_subset, prune, verify_paths}`；动作包括备份、全量备份、仓库校验、恢复演练、保留清理。
+- **执行计划列表** `schedules[]`：每项 `{id, name, enabled, action, cron, timezone, read_data_subset, prune, verify_paths}`；动作包括备份、仓库校验、恢复演练、保留清理。备份动作的增量/全量统一取任务级 `backup.mode`，计划内不再单独选择。
 - **保留策略列表** `retention.rules[]`：每项自带 keep_* 规则，并可绑定多个 `{cron, timezone}` 定时任务；`run_after_backup` 控制备份后自动执行。
 - **调度键**：`plan:<task_id>:<plan_id>` 与 `retention:<task_id>:<rule_id>:<index>`；`scheduler_service.sync()` 按键比对增删与 reschedule，`next_runs()` 返回计划/策略粒度的下次执行时间。
 - **告警**：`alert_service` 只读取全局 `app_config.alerts` 与设置页收件人，不再读取任务内 `notify`。

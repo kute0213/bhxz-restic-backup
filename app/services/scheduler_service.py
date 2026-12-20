@@ -174,8 +174,9 @@ class SchedulerService:
                 log.warn("scheduler", "job.plan_missing", f"计划不存在，跳过：{task_id}/{plan_id}", task_id=task_id)
                 return
             action = plan["action"]
-            if action in ("backup", "full_backup"):
-                full = action == "full_backup" or plan.get("mode") == "full"
+            if action == "backup":
+                # 增量/全量由任务级 backup.mode 决定，计划内不再自由选择
+                full = (task.get("backup") or {}).get("mode") == "full"
                 self.services.backup_service.start(task_id, trigger="schedule", full=full)
             elif action == "check":
                 self.services.verify_service.start_check(

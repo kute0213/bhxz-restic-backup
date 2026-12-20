@@ -14,7 +14,7 @@ import {
 
 const ACTION_LABELS = {
   backup: "备份",
-  full_backup: "全量备份",
+  full_backup: "备份",
   check: "仓库校验",
   restore_test: "恢复演练",
   forget: "保留清理",
@@ -105,7 +105,9 @@ export function initTaskDetail(root, params = {}) {
         return `<tr>
           <td><strong>${escapeHtml(plan.name || plan.id)}</strong><div class="dim mono">${escapeHtml(plan.id)}</div></td>
           <td>${escapeHtml(ACTION_LABELS[plan.action] || plan.action)}${
-            plan.action === "backup" ? `<div class="dim">${plan.mode === "full" ? "全量" : "增量"}</div>` : ""
+            plan.action === "backup"
+              ? `<div class="dim">${(task.backup || {}).mode === "full" ? "全量" : "增量"}（任务配置）</div>`
+              : ""
           }</td>
           <td class="mono">${escapeHtml(plan.cron || "")}<div class="dim">${escapeHtml(describeCron(plan.cron || ""))}</div></td>
           <td>${plan.enabled === false ? '<span class="chip">已停用</span>' : '<span class="chip chip-ok">启用</span>'}</td>

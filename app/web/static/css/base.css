@@ -81,6 +81,7 @@ p {
   position: sticky;
   top: 0;
   height: 100vh;
+  overflow-y: auto;
 }
 
 .brand {
@@ -203,12 +204,13 @@ p {
 }
 
 .topbar {
-  height: var(--topbar-height);
+  min-height: var(--topbar-height);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--gap);
-  padding: 0 var(--gap-xl);
+  flex-wrap: wrap;
+  gap: var(--gap-sm) var(--gap);
+  padding: 8px var(--gap-lg);
   border-bottom: 1px solid var(--border);
   background: var(--bg-elevated);
   position: sticky;
@@ -220,8 +222,15 @@ p {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
   font-size: 13px;
   color: var(--text-dim);
+}
+
+.crumb > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .crumb-root {
@@ -245,9 +254,11 @@ p {
 }
 
 .view {
-  padding: var(--gap-xl);
-  max-width: 1560px;
+  padding: clamp(12px, 2vw, var(--gap-xl));
+  max-width: 1480px;
   width: 100%;
+  margin: 0 auto;
+  min-width: 0;
 }
 
 /* 滚动条 */
@@ -279,15 +290,33 @@ p {
     flex-direction: row;
     align-items: center;
     gap: var(--gap);
+    padding: 8px var(--gap);
     overflow-x: auto;
   }
 
   .brand {
     padding: 0;
+    flex: 0 0 auto;
+  }
+
+  .brand-sub {
+    display: none;
   }
 
   .nav {
     flex-direction: row;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nav a {
+    white-space: nowrap;
+    padding: 7px 10px;
   }
 
   .nav-sep,
@@ -297,5 +326,31 @@ p {
 
   .view {
     padding: var(--gap-lg);
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    padding: 8px 12px;
+  }
+
+  .topbar-chips {
+    display: none;
+  }
+
+  .view {
+    padding: 12px;
+  }
+
+  .page-head {
+    gap: var(--gap-sm);
+  }
+
+  .head-actions {
+    width: 100%;
+  }
+
+  .head-actions .btn {
+    flex: 1 1 auto;
   }
 }

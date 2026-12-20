@@ -29,7 +29,7 @@ SIZE_PATTERN = re.compile(r"^\d+(\.\d+)?[kKmMgGtT](i?[bB])?$")
 DURATION_PATTERN = re.compile(r"^\d+[hdwmy]$")
 COMPRESSION_MODES = ("auto", "max", "off")
 BACKUP_MODES = ("incremental", "full")
-ACTIONS = ("backup", "full_backup", "check", "restore_test", "forget")
+ACTIONS = ("backup", "check", "restore_test", "forget")
 ACTION_NAMES = {
     "backup": "备份",
     "full_backup": "全量备份",
@@ -363,6 +363,9 @@ class TaskService:
                 raise TaskError(f"schedules[{index}] 必须是对象", f"schedules[{index}]")
             field = f"schedules[{index}]"
             action = str(item.get("action") or "backup").strip().lower()
+            # 兼容旧配置：全量/增量不再是独立动作，统一按任务的 backup.mode 执行
+            if action in ("full_backup", "incremental", "full"):
+                action = "backup"
             if action not in ACTIONS:
                 raise TaskError(f"动作只能是 {' / '.join(ACTIONS)}", f"{field}.action")
             cron = _as_str(item.get("cron"), f"{field}.cron", max_len=120)
@@ -373,10 +376,6 @@ class TaskService:
             if not PLAN_ID_PATTERN.match(plan_id) or plan_id in used:
                 plan_id = self.next_task_id()[-10:]
             used.add(plan_id)
-
-            mode = str(item.get("mode") or ("full" if action == "full_backup" else "incremental")).strip().lower()
-            if mode not in BACKUP_MODES:
-                raise TaskError("计划模式只能是 incremental 或 full", f"{field}.mode")
 
             subset = str(item.get("read_data_subset") or "").strip() or None
             if subset and not SUBSET_PATTERN.match(subset):
@@ -391,7 +390,6 @@ class TaskService:
                     "action": action,
                     "cron": cron,
                     "timezone": tz,
-                    "mode": mode,
                     "read_data_subset": subset,
                     "prune": _as_bool(item.get("prune"), True),
                     "verify_paths": _str_list(item.get("verify_paths"), f"{field}.verify_paths"),

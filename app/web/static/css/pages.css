@@ -60,14 +60,14 @@
 
 .split {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
   gap: var(--gap-lg);
   align-items: start;
 }
 
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(440px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
   gap: var(--gap-lg);
   align-items: start;
 }
@@ -239,10 +239,30 @@
 }
 
 .plan-grid {
-  display: grid;
-  grid-template-columns: minmax(140px, 1.2fr) repeat(3, minmax(110px, 1fr)) auto auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--gap-sm);
-  align-items: end;
+  align-items: flex-end;
+}
+
+.plan-grid > .field {
+  flex: 1 1 132px;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.plan-grid > .field.field-grow {
+  flex: 1.8 1 200px;
+}
+
+.plan-grid > .check {
+  flex: 0 0 auto;
+  margin-bottom: 0;
+  padding-bottom: 7px;
+}
+
+.plan-grid > .btn {
+  flex: 0 0 auto;
 }
 
 .plan-row .field,
@@ -287,8 +307,8 @@
 }
 
 .console {
-  height: clamp(320px, 62vh, 760px);
-  overflow-y: auto;
+  height: clamp(280px, 60vh, 720px);
+  overflow: auto;
   padding: 10px 14px;
   background: var(--surface);
   border-top: 1px solid var(--border);
@@ -302,11 +322,12 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
+  min-width: 0;
 }
 
 .log-line {
   display: grid;
-  grid-template-columns: 142px 58px 96px 136px 180px 1fr;
+  grid-template-columns: 142px 58px 96px 136px 180px minmax(0, 1fr);
   gap: 10px;
   padding: 2px 4px;
   border-radius: var(--radius-sm);
@@ -376,5 +397,22 @@
   .split,
   .form-grid {
     grid-template-columns: 1fr;
+  }
+
+  .plan-grid > .field,
+  .plan-grid > .field.field-grow {
+    flex: 1 1 100%;
+  }
+
+  .log-line {
+    grid-template-columns: 74px 46px minmax(0, 1fr);
+    gap: 6px;
+    font-size: 11.5px;
+  }
+
+  .log-ts {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }

@@ -97,8 +97,7 @@
   "tags": ["prod"],
   "backup": { "mode": "incremental", "compression": "auto" },
   "schedules": [
-    { "name": "每日增量", "action": "backup", "cron": "0 3 * * *", "timezone": "Asia/Shanghai", "mode": "incremental" },
-    { "name": "每周全量", "action": "full_backup", "cron": "0 4 * * 0", "mode": "full" },
+    { "name": "每日备份", "action": "backup", "cron": "0 3,15 * * *", "timezone": "Asia/Shanghai" },
     { "name": "每周校验", "action": "check", "cron": "0 5 * * 6", "read_data_subset": "5%" },
     { "name": "每日清理", "action": "forget", "cron": "0 6 * * *", "prune": true }
   ],
@@ -132,7 +131,7 @@
     "password_file": null,
     "password_file_effective": "data/passwords/393039196553322496.key",
     "repo_exists": false,
-    "schedules": [{ "id": "4129647616", "name": "每日增量", "action": "backup", "cron": "0 3 * * *" }],
+    "schedules": [{ "id": "4129647616", "name": "每日备份", "action": "backup", "cron": "0 3 * * *" }],
     "retention": { "rules": [{ "id": "4133841920", "name": "每日保留", "keep_daily": 7 }] }
   }
 }

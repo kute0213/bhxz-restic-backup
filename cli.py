@@ -59,7 +59,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
         else:
             from waitress import serve
 
-            serve(app, host=args.host, port=args.port, threads=8)
+            # SSE 长连接会长期占用工作线程，线程数需大于「同时在线的日志页 + 普通请求」
+            serve(app, host=args.host, port=args.port, threads=max(8, args.threads))
     finally:
         services.shutdown()
     return 0
@@ -178,6 +179,9 @@ def main(argv: list[str] | None = None) -> int:
     serve.add_argument("--host", default=os.environ.get("RB_HOST", "127.0.0.1"))
     serve.add_argument("--port", type=int, default=int(os.environ.get("RB_PORT", "8000")))
     serve.add_argument("--debug", action="store_true")
+    serve.add_argument(
+        "--threads", type=int, default=int(os.environ.get("RB_THREADS", "16")), help="Waitress 工作线程数（默认 16）"
+    )
     serve.set_defaults(func=cmd_serve)
 
     run_task = sub.add_parser("run-task", help="立即备份一个任务（排障用）")

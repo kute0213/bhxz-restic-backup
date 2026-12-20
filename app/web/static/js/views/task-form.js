@@ -1,5 +1,6 @@
 import { api } from "../api.js";
 import { $, alertInto, clearAlerts, describeCron, escapeHtml, toast } from "../ui.js";
+import { openCronEditor } from "../modules/cron-editor.js";
 
 const lines = (value) =>
   String(value || "")
@@ -24,8 +25,7 @@ const CRON_PRESETS = [
 ];
 
 const ACTIONS = [
-  ["backup", "备份"],
-  ["full_backup", "全量备份"],
+  ["backup", "备份（按任务模式）"],
   ["check", "仓库校验"],
   ["restore_test", "恢复演练"],
   ["forget", "保留清理"],
@@ -49,16 +49,14 @@ function planRow(plan = {}) {
         <span>动作</span>
         <select class="input" data-role="action">${options(ACTIONS, action)}</select>
       </label>
-      <label class="field" data-role="mode-field">
-        <span>模式</span>
-        <select class="input" data-role="mode">
-          ${options([["incremental", "增量"], ["full", "全量"]], plan.mode || "incremental")}
-        </select>
-      </label>
-      <label class="field">
+      <label class="field field-grow">
         <span>cron（分 时 日 月 周）</span>
         <input class="input mono" data-role="cron" placeholder="0 3 * * *" value="${escapeHtml(plan.cron || "")}">
       </label>
+      <div class="field">
+        <span>可视化</span>
+        <button class="btn btn-sm" type="button" data-action="cron-editor">编辑</button>
+      </div>
       <label class="field">
         <span>快速预设</span>
         <select class="input" data-role="preset">${options(CRON_PRESETS, "")}</select>
@@ -124,10 +122,11 @@ function ruleRow(rule = {}) {
         <span>forget 后自动 prune</span>
       </label>
     </div>
-    <label class="field">
+    <div class="field">
       <span>定时执行（每行一个 cron，留空 = 不单独定时）</span>
       <textarea class="input mono" rows="2" data-role="crons" placeholder="0 5 * * *">${escapeHtml(cronText)}</textarea>
-    </label>
+      <button class="btn btn-sm" type="button" data-action="rule-cron-editor">可视化添加时间</button>
+    </div>
     <p class="dim" data-role="desc"></p>
   </div>`;
 }
@@ -156,6 +155,13 @@ export function initTaskForm(root, params = {}) {
     radio.addEventListener("change", updateRepoHint);
   });
   $("#f-id", root).addEventListener("input", updateRepoHint);
+  $("#f-backup-mode", root).addEventListener("change", () => {
+    scheduleList.querySelectorAll(".plan-row").forEach(updatePlanDesc);
+  });
+
+  function backupModeText() {
+    return $("#f-backup-mode", root).value === "full" ? "全量" : "增量";
+  }
 
   function syncPlan(row) {
     const action = row.querySelector('[data-role="action"]').value;
@@ -163,19 +169,19 @@ export function initTaskForm(root, params = {}) {
       const node = row.querySelector(`[data-role="${name}-field"]`);
       if (node) node.style.display = visible ? "" : "none";
     };
-    show("mode", action === "backup" || action === "full_backup");
     show("subset", action === "check");
     show("prune", action === "forget");
     show("paths", action === "restore_test");
-    if (action === "full_backup") {
-      row.querySelector('[data-role="mode"]').value = "full";
-    }
     updatePlanDesc(row);
   }
 
   function updatePlanDesc(row) {
     const cron = row.querySelector('[data-role="cron"]').value.trim();
-    row.querySelector('[data-role="desc"]').textContent = cron ? describeCron(cron) : "请填写 cron 表达式";
+    const action = row.querySelector('[data-role="action"]').value;
+    const modeHint = action === "backup" ? ` · 模式跟随任务：${backupModeText()}` : "";
+    row.querySelector('[data-role="desc"]').textContent = cron
+      ? describeCron(cron) + modeHint
+      : "请填写 cron 表达式";
   }
 
   function syncRule(row) {
@@ -203,7 +209,7 @@ export function initTaskForm(root, params = {}) {
   function renderSchedules(schedules) {
     scheduleList.innerHTML = "";
     if (!schedules.length) {
-      appendPlan({ name: "每日增量", action: "backup", cron: "0 3 * * *", mode: "incremental" });
+      appendPlan({ name: "每日备份", action: "backup", cron: "0 3 * * *" });
       return;
     }
     schedules.forEach((plan) => appendPlan(plan));
@@ -265,7 +271,6 @@ export function initTaskForm(root, params = {}) {
         action,
         cron: row.querySelector('[data-role="cron"]').value.trim(),
         timezone,
-        mode: row.querySelector('[data-role="mode"]').value,
         read_data_subset: row.querySelector('[data-role="subset"]').value.trim() || null,
         prune: row.querySelector('[data-role="prune"]').checked,
         verify_paths: lines(row.querySelector('[data-role="paths"]').value),
@@ -366,7 +371,7 @@ export function initTaskForm(root, params = {}) {
 
   root.querySelector('[data-action="validate"]').addEventListener("click", () => submit(true));
   root.querySelector('[data-action="add-schedule"]').addEventListener("click", () => {
-    const row = appendPlan({ name: "新计划", action: "backup", cron: "0 3 * * *", mode: "incremental" });
+    const row = appendPlan({ name: "新计划", action: "backup", cron: "0 3 * * *" });
     row.querySelector('[data-role="name"]').focus();
   });
   root.querySelector('[data-action="add-rule"]').addEventListener("click", () => {
@@ -396,6 +401,19 @@ export function initTaskForm(root, params = {}) {
     if (row && event.target.matches('[data-role="cron"]')) updatePlanDesc(row);
   });
   scheduleList.addEventListener("click", (event) => {
+    const editorButton = event.target.closest('button[data-action="cron-editor"]');
+    if (editorButton) {
+      const row = editorButton.closest(".plan-row");
+      const input = row.querySelector('[data-role="cron"]');
+      openCronEditor({
+        value: input.value,
+        onSave: (cron) => {
+          input.value = cron;
+          updatePlanDesc(row);
+        },
+      });
+      return;
+    }
     const button = event.target.closest('button[data-action="remove-schedule"]');
     if (!button) return;
     const row = button.closest(".plan-row");
@@ -407,6 +425,22 @@ export function initTaskForm(root, params = {}) {
     if (row && event.target.matches('[data-role="crons"]')) syncRule(row);
   });
   ruleList.addEventListener("click", (event) => {
+    const editorButton = event.target.closest('button[data-action="rule-cron-editor"]');
+    if (editorButton) {
+      const row = editorButton.closest(".rule-row");
+      const area = row.querySelector('[data-role="crons"]');
+      openCronEditor({
+        value: lines(area.value)[0] || "",
+        title: "为保留策略添加定时",
+        onSave: (cron) => {
+          const current = lines(area.value);
+          if (!current.includes(cron)) current.push(cron);
+          area.value = current.join("\n");
+          syncRule(row);
+        },
+      });
+      return;
+    }
     const button = event.target.closest('button[data-action="remove-rule"]');
     if (!button) return;
     const row = button.closest(".rule-row");
