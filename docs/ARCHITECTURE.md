@@ -110,6 +110,7 @@
 - 解析：先做内置别名与会话别名展开，再按 1~3 个 token 做最长前缀匹配（支持 `tasks plan add` 这类多词命令）；未知参数与命令给出可用提示而不抛栈。
 - 日志隔离：控制台以 `console=False` 启动日志管理器，异步日志只写文件与 DuckDB，命令输出顺序完全可控；`logs tail/query/watch` 是唯一日志出口。
 - 只读/写入边界：所有写操作都走 `TaskService`、`StorageService` 等既有服务，因此与面板共享校验、原子写、热重载与审计。
+- 命令审计：`execute_line` 用 tee 同时回显并捕获输出，执行前后写入 `cli.command` / `cli.command.done` / `cli.command.failed`，口令参数脱敏，记录带 `console=false` 避免与终端重复。
 
 ## 4. 请求处理链路（以"立即备份"为例）
 

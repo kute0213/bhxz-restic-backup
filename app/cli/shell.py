@@ -7,10 +7,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import os
+import re
 import shlex
 import sys
+import time
 import traceback
 
 from app import settings
@@ -19,6 +22,55 @@ from app.cli.output import Output
 
 HISTORY_FILE = settings.CACHE_DIR / "shell_history"
 PROMPT = ""  # 不显示提示符：直接输入命令即可（MCSM / Agent 下发时更干净）
+_SECRET_PATTERN = re.compile(r"(--password\s+)\S+", re.IGNORECASE)
+_ANSI_PATTERN = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def _sanitize_command(text: str) -> str:
+    """命令审计前脱敏：口令类参数不落日志。"""
+    return _SECRET_PATTERN.sub(r"\1******", text)
+
+
+def _trim_output(text: str, limit: int = 2000) -> str:
+    clean = _ANSI_PATTERN.sub("", text or "").strip()
+    clean = re.sub(r"\n{3,}", "\n\n", clean)
+    return clean[:limit] + ("…" if len(clean) > limit else "")
+
+
+class _TeeWriter:
+    """把 print 输出同时写回终端并留一份副本，用于命令结果审计。"""
+
+    def __init__(self, stream) -> None:
+        self._stream = stream
+        self._chunks: list[str] = []
+        self._size = 0
+
+    def write(self, text: str) -> int:
+        self._chunks.append(text)
+        self._size += len(text)
+        # 长命令（如 logs watch）只保留最近 100KB，避免内存无上限增长
+        while self._size > 100_000 and len(self._chunks) > 1:
+            self._size -= len(self._chunks.pop(0))
+        return self._stream.write(text)
+
+    def flush(self) -> None:
+        try:
+            self._stream.flush()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def isatty(self) -> bool:
+        return bool(getattr(self._stream, "isatty", lambda: False)())
+
+    def fileno(self):
+        return self._stream.fileno()
+
+    @property
+    def encoding(self) -> str:
+        return getattr(self._stream, "encoding", "utf-8")
+
+    def text(self) -> str:
+        return "".join(self._chunks)
 
 
 def _install_prompt_hook():
@@ -106,6 +158,23 @@ def _setup_readline(registry: Registry):
     return readline
 
 
+def _audit(ctx: Context, level: str, event: str, message: str, extra: dict | None = None) -> None:
+    """写命令审计日志：只进文件与数据库，不重复打印到控制台。"""
+    store = getattr(ctx.services, "log_store", None)
+    if store is None:
+        return
+    try:
+        store.log(
+            level,
+            "cli",
+            event,
+            message[:4000],
+            extra={"console": False, "source": "shell", **(extra or {})},
+        )
+    except Exception:  # noqa: BLE001 - 审计失败不能影响命令本身
+        pass
+
+
 def execute_line(ctx: Context, line: str) -> None:
     """执行一行指令（不含换行），内部处理别名、全局开关与异常。"""
     text = (line or "").strip()
@@ -150,6 +219,7 @@ def execute_line(ctx: Context, line: str) -> None:
     if command is None:
         close = difflib.get_close_matches(tokens[0], ctx.registry.commands.keys(), n=3, cutoff=0.5)
         hint = f"你是不是想执行：{', '.join(close)}" if close else "输入 help 查看全部命令"
+        _audit(ctx, "WARN", "cli.command.failed", f"未知命令：{_sanitize_command(' '.join(tokens))}｜{hint}")
         raise CliError(f"未知命令：{tokens[0]}", hint)
 
     previous_json = ctx.out.json_mode
@@ -157,8 +227,48 @@ def execute_line(ctx: Context, line: str) -> None:
     ctx.out.json_mode = json_mode or previous_json
     ctx.yes = yes or previous_yes
     ctx.out.begin()
+
+    # ---- 命令审计：命令本身与返回结果都写入日志（不重复打印到控制台） ----
+    command_text = _sanitize_command(" ".join(tokens))
+
+    def audit(level: str, event: str, message: str, extra: dict | None = None) -> None:
+        return _audit(ctx, level, event, message, extra)
+
+    audit("INFO", "cli.command", f"执行命令：{command_text}")
+    tee = _TeeWriter(sys.stdout)
+    started = time.time()
     try:
-        command.handler(ctx, argv)
+        with contextlib.redirect_stdout(tee):
+            command.handler(ctx, argv)
+    except SystemExit:
+        audit(
+            "INFO",
+            "cli.command.done",
+            f"命令结束：{command_text}｜退出控制台",
+            {"duration_ms": int((time.time() - started) * 1000)},
+        )
+        raise
+    except CliError as exc:
+        output = _trim_output(tee.text())
+        detail = f"命令失败：{command_text}｜{exc.message}"
+        if exc.hint:
+            detail += f"｜提示：{exc.hint}"
+        if output:
+            detail += f"｜输出：{output}"
+        audit("WARN", "cli.command.failed", detail, {"duration_ms": int((time.time() - started) * 1000)})
+        raise
+    except Exception as exc:  # noqa: BLE001
+        output = _trim_output(tee.text())
+        detail = f"命令异常：{command_text}｜{type(exc).__name__}: {exc}"
+        if output:
+            detail += f"｜输出：{output}"
+        audit("ERROR", "cli.command.failed", detail, {"duration_ms": int((time.time() - started) * 1000)})
+        raise
+    else:
+        output = _trim_output(tee.text())
+        message = f"命令完成：{command_text}"
+        message += f"｜结果：\n{output}" if output else "｜无输出"
+        audit("INFO", "cli.command.done", message, {"duration_ms": int((time.time() - started) * 1000)})
     finally:
         ctx.out.json_mode = previous_json
         ctx.yes = previous_yes

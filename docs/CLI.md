@@ -37,6 +37,20 @@ python cli.py serve shell           :: 面板 + 控制台同进程（MCSM 推荐
 `logs tail` / `logs query` / `logs watch`，输出顺序完全由命令控制。组合模式下日志照常输出，
 历史查询仍然可用同一组命令。
 
+### 命令审计日志
+
+每条命令都会自动写入日志（模块 `cli`），包括命令原文、返回结果、耗时与失败原因：
+
+| 事件 | 级别 | 内容 |
+|---|---|---|
+| `cli.command` | INFO | `执行命令：<命令>` |
+| `cli.command.done` | INFO | `命令完成：<命令>｜结果：<终端输出，最多 2000 字>` |
+| `cli.command.failed` | WARN/ERROR | 失败或未知命令 + 提示 + 已产生的输出 |
+
+- `--password` 等口令参数在落日志前自动替换为 `******`；
+- 审计记录带 `extra.console=false`，`serve shell` 模式下只写文件与 DuckDB，不会与终端输出重复；
+- 查询示例：`logs query --q cli --size 20`、`logs tail --q 命令完成`、`logs stats --q cli`。
+
 ## 2. 命令总览
 
 ### 会话

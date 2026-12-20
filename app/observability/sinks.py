@@ -65,7 +65,11 @@ class ConsoleSink(Sink):
         self.hook = hook
 
     def write(self, records: list[LogRecord]) -> None:
-        text = self._formatter.format_many(records)
+        # extra.console=False 的记录只进文件与数据库，不再重复打印到控制台
+        visible = [record for record in records if not (record.extra or {}).get("console") is False]
+        if not visible:
+            return
+        text = self._formatter.format_many(visible)
         if self.hook is not None:
             try:
                 self.hook(text)
