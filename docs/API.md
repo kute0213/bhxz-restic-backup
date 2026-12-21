@@ -193,6 +193,61 @@
 }
 ```
 
+### 4.1 实时数据流（SSE）
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/stream` | **SSE 统一实时帧**：磁盘容量、磁盘读写速度、运行中任务进度与速度；首帧立即返回当前快照，随后每秒一帧，15 秒无数据发送 `: ping` |
+| GET | `/api/stream/now` | 一次性快照（结构同 SSE 帧），供脚本或 SSE 不可用时兜底 |
+
+帧结构：
+
+```json
+{
+  "seq": 128,
+  "ts": "2026-12-21 22:50:35",
+  "disks": [
+    {"key": "data", "label": "数据盘", "path": "D:/backup", "total": 4000, "free": 1200, "used": 2800, "percent": 70.0, "device": "dev:…"},
+    {"key": "backup", "label": "备份盘", "path": "E:/backup", "total": 8000, "free": 5000, "used": 3000, "percent": 37.5, "device": "dev:…"}
+  ],
+  "io": {
+    "available": true,
+    "read_bps": 1668936,
+    "write_bps": 48544000,
+    "devices": [{"name": "PhysicalDrive1", "label": "物理磁盘 1", "read_bps": 0, "write_bps": 48544000}]
+  },
+  "runs": [
+    {
+      "id": 393414944770744320,
+      "task_id": "393414836096327680",
+      "kind": "backup",
+      "status": "running",
+      "phase": "running",
+      "percent": 0.63,
+      "bytes_done": 345328364,
+      "total_bytes": 545259520,
+      "files_done": 1,
+      "total_files": 2,
+      "speed_bps": 54795214,
+      "eta_seconds": 3,
+      "vss": false,
+      "started_at": "2026-12-21T22:50:32+08:00"
+    }
+  ],
+  "counts": {"running": 1, "queued": 0, "gate_in_use": 1, "vss_in_use": 0},
+  "changed": false
+}
+```
+
+约定：
+
+- 服务端**单采样线程**，无论多少页面订阅都只采样一次；每个订阅者只有 4 帧的小队列，满了丢最旧帧（实时性优先）；
+- 数据盘与备份盘同盘时只返回一条，`label` 合并为「数据盘 / 备份盘」；
+- `io.available=false` 表示未安装 psutil，前端会提示无法读取读写速度；
+- Windows 的物理磁盘无法映射盘符，`devices` 按物理磁盘聚合；Linux 为整盘设备（已过滤 ram/loop 等虚拟设备）；
+- `changed=true` 表示运行集合或状态与上一帧不同，前端据此刷新静态表格（不是轮询）；
+- 前端全局只建立**一条** SSE 连接（`app/web/static/js/modules/realtime.js`），所有页面组件共享，断线指数退避重连。
+
 ---
 
 ## 5. 快照与恢复

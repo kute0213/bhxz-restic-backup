@@ -10,6 +10,7 @@ import {
   statusChip,
   toast,
 } from "../ui.js";
+import { fmtEta, fmtSpeed, subscribeRealtime } from "../modules/realtime.js";
 
 const KIND_LABELS = {
   backup: "备份",
@@ -31,12 +32,39 @@ export function initRunDetail(root) {
   const match = location.pathname.match(/^\/runs\/(\d+)/);
   const runId = match ? Number(match[1]) : Number(root.dataset.runId || 0);
   const alerts = $("#run-alerts", root);
-  let timer = null;
+  let watching = false;
+  let finished = false;
 
-  function stopTimer() {
-    if (timer) clearInterval(timer);
-    timer = null;
+  function renderProgress(run) {
+    const kind = KIND_LABELS[run.kind] || run.kind;
+    $("#run-progress-card", root).hidden = false;
+    $("#run-progress-label", root).textContent = `${kind} · ${run.status}`;
+    $("#run-progress-bar", root).style.width = `${Math.max(
+      0,
+      Math.min(100, Number(run.percent || 0) * 100)
+    ).toFixed(1)}%`;
+    const parts = [
+      `文件 ${run.files_done || 0}/${run.total_files || 0}`,
+      fmtBytes(run.bytes_done || 0) + (run.total_bytes ? ` / ${fmtBytes(run.total_bytes)}` : ""),
+    ];
+    if (run.speed_bps) parts.push(fmtSpeed(run.speed_bps));
+    if (run.eta_seconds) parts.push(`剩余 ${fmtEta(run.eta_seconds)}`);
+    $("#run-progress-text", root).textContent = parts.join("　");
   }
+
+  const unsubscribe = subscribeRealtime((frame) => {
+    if (!root.isConnected) return;
+    const run = (frame.runs || []).find((item) => item.id === runId);
+    if (run) {
+      watching = true;
+      renderProgress(run);
+      return;
+    }
+    if (watching && !finished) {
+      finished = true;
+      load();
+    }
+  });
 
   async function loadSnapshots(taskId, snapshotId) {
     const container = $("#run-snapshots", root);
@@ -127,16 +155,19 @@ export function initRunDetail(root) {
       await loadSnapshots(run.task_id, run.snapshot_id);
 
       if (active) {
-        stopTimer();
-        timer = setInterval(() => {
-          if (!root.isConnected) {
-            stopTimer();
-            return;
-          }
-          load().catch(() => stopTimer());
-        }, 3000);
+        watching = true;
+        finished = false;
+        renderProgress({
+          kind: run.kind,
+          status: run.status,
+          percent: progress.percent_done,
+          files_done: progress.files_done,
+          total_files: progress.total_files,
+          bytes_done: progress.bytes_done,
+        });
       } else {
-        stopTimer();
+        watching = false;
+        $("#run-progress-card", root).hidden = true;
       }
     } catch (error) {
       alertInto(alerts, "error", `加载失败：${error.message}`);
@@ -152,5 +183,5 @@ export function initRunDetail(root) {
   }
 
   load();
-  return () => stopTimer();
+  return () => unsubscribe();
 }

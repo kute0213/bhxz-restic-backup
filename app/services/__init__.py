@@ -12,6 +12,7 @@ from app.storage.log_store import LogStore
 from app.utils.proclock import ConcurrencyGate
 
 from app.services.alert_service import AlertService
+from app.services.realtime import RealtimeHub
 from app.services.backup_service import BackupService
 from app.services.logs_service import LogsService
 from app.services.restore_service import RestoreService
@@ -56,6 +57,7 @@ class Services:
         self.restore_service = RestoreService(self)
         self.storage_service = StorageService(self)
         self.scheduler_service = SchedulerService(self)
+        self.realtime_hub = RealtimeHub(self)
 
     # ------------------------------------------------------------ 生命周期
 
@@ -64,6 +66,7 @@ class Services:
         self.environment = bootstrap.environment(self.app_config["restic"].get("executable", "restic"))
         self.task_service.reload(force=True)
         self.scheduler_service.start()
+        self.realtime_hub.start()
         self.log_store.info(
             "app",
             "app.started",
@@ -75,6 +78,7 @@ class Services:
         try:
             self.scheduler_service.shutdown()
         finally:
+            self.realtime_hub.stop()
             self.executor.shutdown(wait=False)
             self.log_store.stop()
 

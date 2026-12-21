@@ -654,3 +654,70 @@ table.data .actions {
     background-position: -200% 0;
   }
 }
+
+/* 实时监控：存储与磁盘读写 */
+.disk-row + .disk-row {
+  margin-top: var(--gap);
+}
+
+.disk-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--gap-sm);
+  margin-bottom: 6px;
+}
+
+.disk-row .progress {
+  margin-bottom: 6px;
+}
+
+.progress.is-warn .progress-bar {
+  background: linear-gradient(90deg, #b58b2d, #d9a93a);
+}
+
+.progress.is-danger .progress-bar {
+  background: linear-gradient(90deg, #a83232, #d94b4b);
+}
+
+.io-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 4px 0;
+}
+
+.io-value {
+  font-size: 18px;
+}
+
+.io-devices {
+  margin-top: var(--gap-sm);
+  padding-top: var(--gap-sm);
+  border-top: 1px dashed var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.io-device {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--gap-sm);
+  font-size: 12px;
+}
+
+.progress-cell {
+  min-width: 150px;
+}
+
+.progress-cell .progress {
+  margin-bottom: 4px;
+}
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 100%;
+}

@@ -23,7 +23,9 @@ nssm start ResticBackup
 
 服务的作用只是让主进程持续存活与自动重启，**调度逻辑本身仍在主进程内**：任务注册、下次执行时间、排队与并发控制都由主进程内存态持有，不落系统计划任务。
 
-> 日志页使用 SSE 长连接，每个打开的日志页会占用一个 Waitress 工作线程。默认线程数已提高到 **32**，可用 `python cli.py serve --threads 48` 或环境变量 `RB_THREADS` 上调；若日志出现 `Task queue depth` 告警，说明 HTTP 请求已开始排队，优先增加线程数或减少同时打开的日志页。备份/校验/清理在独立线程池执行、邮件在独立子进程执行，不会占用 Waitress 线程。
+> 日志页使用 SSE 长连接，每个打开的日志页会占用一个 Waitress 工作线程。默认线程数已提高到 **32**，可用 `python cli.py serve --threads 48` 或环境变量 `RB_THREADS` 上调；若日志出现 `Task queue depth` 告警，说明 HTTP 请求已开始排队，优先增加线程数或减少同时打开的日志页。仪表盘/任务详情/执行详情/恢复页共享**同一套实时数据通道**（`/api/stream`，前端全局只有一条连接），不会随页面切换重复建连；备份/校验/清理在独立线程池执行、邮件在独立子进程执行，不会占用 Waitress 线程。
+>
+> 实时监控（磁盘容量、磁盘读写速度、任务速度）依赖 `psutil`。未安装时服务照常运行，只是 `io.available=false`、速度显示为「—」；安装命令见 [docs/README.md](README.md)。
 >
 > 控制台模式（`python cli.py shell`）的输出本身就是日志，会同时写入 DuckDB 与 `app.log`；详见 [CLI 手册](CLI.md)。
 

@@ -58,16 +58,10 @@
   color: var(--text-dim);
 }
 
-.split {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
-  gap: var(--gap-lg);
-  align-items: start;
-}
-
+.split,
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--gap-lg);
   align-items: start;
 }
@@ -392,6 +386,11 @@
 }
 
 @media (max-width: 1100px) {
+  .split,
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .log-line {
     grid-template-columns: 132px 54px 1fr;
   }
@@ -410,7 +409,19 @@
 
   .split,
   .form-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .stat {
+    padding: var(--gap);
+  }
+
+  .stat-value {
+    font-size: 19px;
+  }
+
+  .card-body {
+    overflow-x: auto;
   }
 
   .plan-grid > .field,

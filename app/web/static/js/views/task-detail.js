@@ -11,6 +11,7 @@ import {
   statusChip,
   toast,
 } from "../ui.js";
+import { fmtEta, fmtSpeed, subscribeRealtime } from "../modules/realtime.js";
 
 const ACTION_LABELS = {
   backup: "备份",
@@ -57,16 +58,12 @@ export function initTaskDetail(root, params = {}) {
   const taskId = params.taskId || root.dataset.taskId;
   const alerts = $("#detail-alerts", root);
   const PAGE_SIZE = 20;
-  let timer = null;
+  let watchedRunId = null;
+  let watchedMiss = 0;
   let runsPage = 0;
   let runsItems = [];
   let snapsPage = 0;
   let snapsItems = [];
-
-  function stopTimer() {
-    if (timer) clearInterval(timer);
-    timer = null;
-  }
 
   async function loadTask() {
     const task = await api.get(`/api/tasks/${encodeURIComponent(taskId)}`);
@@ -219,36 +216,45 @@ export function initTaskDetail(root, params = {}) {
   }
 
   function watchRun(runId) {
-    stopTimer();
-    const started = Date.now();
-    timer = setInterval(async () => {
-      if (!root.isConnected || Date.now() - started > 6 * 3600 * 1000) {
-        stopTimer();
-        return;
-      }
-      try {
-        const run = await api.get(`/api/runs/${runId}`);
-        const progress = run.progress || {};
-        showProgress(
-          `运行 #${run.id} · ${run.kind} · ${run.status}`,
-          Number(progress.percent_done || 0),
-          `文件 ${progress.files_done || 0}/${progress.total_files || 0}　${fmtBytes(progress.bytes_done || 0)}`
-        );
-        if (["success", "failed", "partial", "canceled", "interrupted"].includes(run.status)) {
-          stopTimer();
-          toast(
-            run.status === "success" ? `${run.kind} 完成` : `${run.kind} 结束：${run.error_code || run.status}`,
-            run.status === "success" ? "ok" : "err"
-          );
-          await loadRuns();
-          await loadTask();
-          if (["success", "partial"].includes(run.status)) await loadSnapshots();
-        }
-      } catch (error) {
-        stopTimer();
-      }
-    }, 2000);
+    watchedRunId = runId;
+    watchedMiss = 0;
+    showProgress(`运行 #${runId} · 已提交`, 0, "等待调度…");
   }
+
+  async function finishRun(runId) {
+    watchedRunId = null;
+    try {
+      const run = await api.get(`/api/runs/${runId}`);
+      toast(
+        run.status === "success" ? `${run.kind} 完成` : `${run.kind} 结束：${run.error_code || run.status}`,
+        run.status === "success" ? "ok" : "err"
+      );
+      await loadRuns();
+      await loadTask();
+      if (["success", "partial"].includes(run.status)) await loadSnapshots();
+    } catch (error) {
+      /* 终态刷新失败不影响页面 */
+    }
+  }
+
+  const unsubscribe = subscribeRealtime((frame) => {
+    if (!root.isConnected || !watchedRunId) return;
+    const run = (frame.runs || []).find((item) => item.id === watchedRunId);
+    if (run) {
+      watchedMiss = 0;
+      showProgress(
+        `运行 #${run.id} · ${run.kind} · ${run.status}`,
+        Number(run.percent || 0),
+        `文件 ${run.files_done || 0}/${run.total_files || 0}　${fmtBytes(run.bytes_done || 0)}${
+          run.speed_bps ? `　${fmtSpeed(run.speed_bps)}` : ""
+        }${run.eta_seconds ? `　剩余 ${fmtEta(run.eta_seconds)}` : ""}`
+      );
+      return;
+    }
+    // 连续两帧（约 2 秒）都看不到该运行，视为已结束，拉一次终态
+    watchedMiss += 1;
+    if (watchedMiss >= 2) finishRun(watchedRunId);
+  });
 
   async function trigger(path, label) {
     clearAlerts(alerts);
@@ -299,5 +305,5 @@ export function initTaskDetail(root, params = {}) {
     }
   })();
 
-  return () => stopTimer();
+  return () => unsubscribe();
 }

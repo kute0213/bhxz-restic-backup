@@ -2,7 +2,7 @@
 
 restic 引擎 + Python 编排 + Flask 管理面板。增量去重备份、VSS 热备份、定时全量基线、保留策略、校验与恢复演练、失败邮件告警、MCSM 风格可视化面板。
 
-**当前版本：v0.8.0（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
+**当前版本：v0.9.0（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
 
 ## 快速导航
 
@@ -18,6 +18,7 @@ restic 引擎 + Python 编排 + Flask 管理面板。增量去重备份、VSS �
 | [docs/VERIFICATION.md](docs/VERIFICATION.md) | Windows 首次并行验证与故障演练清单 |
 | [docs/CLI.md](docs/CLI.md) | 交互式 CLI 手册：全部命令、参数、别名与示例 |
 | [docs/CHANGELOG.md](docs/CHANGELOG.md) | 更新日志 |
+| [docs/TECH_DEBT.md](docs/TECH_DEBT.md) | 技术债说明：现存妥协、风险、还债路线图（大白话版） |
 
 ## 一句话安装
 
@@ -42,6 +43,7 @@ python cli.py serve shell   # 面板 + 控制台同进程（MCSM 可下发命令
 - 每次运行都有独立的**执行详情页**（`/runs/<id>`）：状态、退出码、进度、快照、明细 JSON 与该运行日志入口；
 - 元数据 SQLite（`data/db`），结构化日志 DuckDB（`data/logs`），仓库密码默认 `data/passwords`，临时与导出在 `data/temp`、`data/exports`；
 - 日志面板走 **SSE 实时推送**（首帧 100 条，滚到顶部向上加载更早），任务/快照/运行记录统一分段加载；
+- **实时监控**：磁盘容量、磁盘读写速度、运行中任务速度通过 `/api/stream` 每秒推送，前端全站共享一条 SSE 连接，无轮询；
 - **CLI 的所有输出都是日志**：统一头部 `[2026-12-21 00:39:49] [INFO] [cli] [cli.output] 内容`，同时写入 DuckDB 与 `app.log`，可用 `logs tail` 回看；`--json` 单次模式保持纯净；
 - **普通并发默认 2、VSS 并发默认 1**：设置页「系统」可分别调 1~16，保存后立即生效；
 - **备份数据读取模式可选**：全局默认（VSS / 非 VSS）+ 任务级覆盖；VSS 备份同时占用一个 VSS 槽位和一个普通槽位；

@@ -58,6 +58,7 @@
 - 线程池 `ThreadPoolExecutor(max_workers=普通并发 + VSS 并发 + 2)` 执行 restic 调用，默认 `2 + 1 + 2`。
 - **两级槽位**：`services.gate`（普通，默认 2，1~16）与 `services.vss_gate`（VSS，默认 1，1~16）。备份线程按任务 `backup.read_mode`（`vss` / `normal`，空则取 `restic.default_read_mode`）先取 VSS 槽位再取普通槽位；**VSS 任务同时占用两种槽位**，因此 VSS 实际并发不会超过两者较小值。两者共用一个排队超时（`queue_timeout_minutes`），超时按 `QUEUE_TIMEOUT` 失败。
 - 邮件发送在**独立子进程**（`multiprocessing` spawn）中执行 SMTP，主进程只用守护线程等待结果并更新告警发件箱，避免网络等待占住备份线程。
+- **实时数据**：`RealtimeHub`（`app/services/realtime.py`）用一个采样线程每秒采集「磁盘容量 / 磁盘 IO / 运行中任务进度与速度」，广播给所有 SSE 订阅者；每个订阅者只有 4 帧小队列（满则丢旧帧）。前端所有页面共享**一条** `/api/stream` 连接，页面切换不会重建连接，浏览器标签关闭才断开。SSE 仍是同步生成器，每条连接仍占用一个 Waitress 工作线程，因此线程数默认 32。
 - 每个任务持有 `TaskLock`（内存 `threading.Lock` + `data/temp/locks/<task_id>.lock` 文件锁），防止重复调度与手动触发叠加。
 - **ID 策略**：任务、执行计划、保留策略、运行记录、审计与告警发件箱的 ID 全部由 `app/utils/snowflake.py` 生成，数据库不再使用 `AUTOINCREMENT`；旧库由 `sqlite._drop_autoincrement()` 重建主键表，历史行原样保留。
 - 日志统一由 `app/observability` 处理：单例 `LoggingManager` 持有一个有界队列（默认 20000 条）与**唯一写线程**，批量分发到 Console / File / DuckDB 三个落点，DuckDB 因此保持单写者。

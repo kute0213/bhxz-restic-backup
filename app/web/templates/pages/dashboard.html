@@ -22,6 +22,38 @@
   <div class="split">
     <section class="card">
       <header class="card-head">
+        <h2>存储</h2>
+        <span class="dim" id="live-updated">连接中…</span>
+      </header>
+      <div class="card-body live-disks" id="live-disks">
+        <p class="dim">正在连接实时数据…</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <header class="card-head">
+        <h2>磁盘读写</h2>
+        <span class="dim">每秒采样</span>
+      </header>
+      <div class="card-body" id="live-io">
+        <p class="dim">正在连接实时数据…</p>
+      </div>
+    </section>
+  </div>
+
+  <section class="card">
+    <header class="card-head">
+      <h2>运行中任务</h2>
+      <span class="dim" id="live-runs-count"></span>
+    </header>
+    <div class="card-body" id="live-runs">
+      <p class="dim">当前没有运行中的任务。</p>
+    </div>
+  </section>
+
+  <div class="split">
+    <section class="card">
+      <header class="card-head">
         <h2>任务健康</h2>
         <span class="dim" id="dash-task-count"></span>
       </header>

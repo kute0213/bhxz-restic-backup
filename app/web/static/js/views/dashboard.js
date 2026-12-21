@@ -1,5 +1,6 @@
 import { api } from "../api.js";
 import { $, alertInto, clearAlerts, escapeHtml, fmtBytes, fmtDuration, fmtTime, statusChip, toast } from "../ui.js";
+import { fmtEta, fmtSpeed, subscribeRealtime } from "../modules/realtime.js";
 
 function statCard(label, value, hint) {
   return `<div class="stat">
@@ -99,11 +100,95 @@ export function initDashboard(root) {
     });
   }
   load(root);
-  const timer = setInterval(() => {
+
+  let lastRefresh = 0;
+  const unsubscribe = subscribeRealtime((frame) => {
     if (!root.isConnected) {
-      clearInterval(timer);
+      unsubscribe();
       return;
     }
-    load(root, true);
-  }, 15000);
+    renderDisks(root, frame);
+    renderIo(root, frame);
+    renderRunning(root, frame);
+    const updated = $("#live-updated", root);
+    if (updated) updated.textContent = `更新于 ${frame.ts}`;
+    const values = root.querySelectorAll("#dash-stats .stat-value");
+    if (values[1]) values[1].textContent = `${frame.counts.running + frame.counts.queued}`;
+    // 运行集合/状态变化时刷新一次静态表格（由 SSE 驱动，不再定时轮询）
+    if (frame.changed && Date.now() - lastRefresh > 5000) {
+      lastRefresh = Date.now();
+      load(root, true);
+    }
+  });
+  return () => unsubscribe();
+}
+
+function renderDisks(root, frame) {
+  const target = $("#live-disks", root);
+  if (!target) return;
+  target.innerHTML = (frame.disks || [])
+    .map((disk) => {
+      const percent = disk.percent === null || disk.percent === undefined ? 0 : Number(disk.percent);
+      const tone = percent >= 90 ? " is-danger" : percent >= 75 ? " is-warn" : "";
+      return `<div class="disk-row">
+        <div class="disk-head"><strong>${escapeHtml(disk.label)}</strong><span class="mono">${percent.toFixed(1)}%</span></div>
+        <div class="progress${tone}"><div class="progress-bar" style="width:${Math.min(100, percent).toFixed(1)}%"></div></div>
+        <div class="dim mono">已用 ${fmtBytes(disk.used)} / ${fmtBytes(disk.total)} · 剩余 ${fmtBytes(disk.free)}</div>
+        <div class="dim mono ellipsis" title="${escapeHtml(disk.path)}">${escapeHtml(disk.path)}</div>
+      </div>`;
+    })
+    .join("");
+}
+
+function renderIo(root, frame) {
+  const target = $("#live-io", root);
+  if (!target) return;
+  const io = frame.io || {};
+  if (!io.available) {
+    target.innerHTML = '<p class="dim">当前环境未安装 psutil，无法读取磁盘读写速度。</p>';
+    return;
+  }
+  const devices = (io.devices || [])
+    .map(
+      (device) => `<div class="io-device">
+        <span class="dim">${escapeHtml(device.label)}</span>
+        <span class="mono">读 ${fmtSpeed(device.read_bps)} · 写 ${fmtSpeed(device.write_bps)}</span>
+      </div>`
+    )
+    .join("");
+  target.innerHTML = `
+    <div class="io-row"><span class="dim">读</span><strong class="mono io-value">${fmtSpeed(io.read_bps)}</strong></div>
+    <div class="io-row"><span class="dim">写</span><strong class="mono io-value">${fmtSpeed(io.write_bps)}</strong></div>
+    ${devices ? `<div class="io-devices">${devices}</div>` : '<p class="dim">未采集到物理磁盘明细。</p>'}`;
+}
+
+function renderRunning(root, frame) {
+  const target = $("#live-runs", root);
+  if (!target) return;
+  const runs = frame.runs || [];
+  const count = $("#live-runs-count", root);
+  if (count) count.textContent = runs.length ? `${runs.length} 个进行中` : "";
+  if (!runs.length) {
+    target.innerHTML = '<p class="dim">当前没有运行中的任务。</p>';
+    return;
+  }
+  const rows = runs
+    .map((run) => {
+      const percent = Math.max(0, Math.min(100, Number(run.percent || 0) * 100));
+      return `<tr>
+        <td><a href="/runs/${run.id}" data-link class="mono">#${run.id}</a><div class="dim ellipsis">${escapeHtml(run.task_id)}</div></td>
+        <td><span class="chip">${escapeHtml(run.kind)}</span>${run.vss ? ' <span class="chip chip-info">VSS</span>' : ""}</td>
+        <td>${statusChip(run.status)}</td>
+        <td class="progress-cell">
+          <div class="progress"><div class="progress-bar" style="width:${percent.toFixed(1)}%"></div></div>
+          <div class="dim mono">${percent.toFixed(0)}% · ${fmtBytes(run.bytes_done)}${
+            run.total_bytes ? ` / ${fmtBytes(run.total_bytes)}` : ""
+          }</div>
+        </td>
+        <td class="num mono">${fmtSpeed(run.speed_bps)}</td>
+        <td class="num mono">${fmtEta(run.eta_seconds)}</td>
+      </tr>`;
+    })
+    .join("");
+  target.innerHTML = `<table class="data"><thead><tr><th>运行</th><th>类型</th><th>状态</th><th>进度</th><th>速度</th><th>剩余</th></tr></thead><tbody>${rows}</tbody></table>`;
 }

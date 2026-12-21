@@ -255,7 +255,7 @@ p {
 
 .view {
   padding: clamp(12px, 2vw, var(--gap-xl));
-  max-width: 1480px;
+  max-width: 1720px;
   width: 100%;
   margin: 0 auto;
   min-width: 0;

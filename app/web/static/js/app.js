@@ -1,6 +1,7 @@
 import { api } from "./api.js";
 import { $, fmtBytes } from "./ui.js";
 import { registerView, start } from "./router.js";
+import { subscribeRealtime } from "./modules/realtime.js";
 import { initDashboard } from "./views/dashboard.js";
 import { initTasks } from "./views/tasks.js";
 import { initTaskForm } from "./views/task-form.js";
@@ -61,6 +62,25 @@ async function refreshStatus() {
   }
 }
 
+function applyRealtime(frame) {
+  const counts = frame.counts || {};
+  setChip(
+    "#chip-running",
+    `运行 ${(counts.running || 0) + (counts.queued || 0)}`,
+    (counts.running || counts.queued) ? "chip-info" : ""
+  );
+  const disks = frame.disks || [];
+  const backup = disks.find((disk) => disk.key === "backup") || disks[0];
+  if (backup && backup.total) {
+    const freePercent = (backup.free / backup.total) * 100;
+    setChip(
+      "#chip-disk",
+      `${backup.label} ${freePercent.toFixed(0)}% · ${fmtBytes(backup.free)}`,
+      freePercent < 10 ? "chip-err" : freePercent < 20 ? "chip-warn" : ""
+    );
+  }
+}
+
 refreshStatus();
-setInterval(refreshStatus, 20000);
+subscribeRealtime(applyRealtime);
 start();

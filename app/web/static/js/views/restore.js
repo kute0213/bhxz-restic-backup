@@ -1,5 +1,6 @@
 import { api } from "../api.js";
 import { $, alertInto, clearAlerts, escapeHtml, fmtTime, statusChip, toast } from "../ui.js";
+import { fmtEta, fmtSpeed, subscribeRealtime } from "../modules/realtime.js";
 
 export function initRestore(root) {
   const taskSelect = $("#restore-task", root);
@@ -7,7 +8,46 @@ export function initRestore(root) {
   const alerts = $("#restore-alerts", root);
   const resultBox = $("#restore-result", root);
   const params = new URLSearchParams(location.search);
-  let pollTimer = null;
+  let watchedRunId = null;
+  let watchedMiss = 0;
+
+  async function finishRestore(runId) {
+    watchedRunId = null;
+    try {
+      const run = await api.get(`/api/runs/${runId}`);
+      if (run.status === "success") {
+        showResult(`<div class="alert alert-ok">恢复完成：<span class="mono">${escapeHtml(
+          run.detail?.target_dir || ""
+        )}</span>，共 ${run.detail?.file_count ?? 0} 个文件。</div>`);
+        toast("恢复完成");
+      } else {
+        showResult(`<div class="alert alert-error">恢复结束：${escapeHtml(run.error_code || run.status)} ${escapeHtml(
+          run.error_message || ""
+        )}</div>`);
+      }
+    } catch (error) {
+      showResult('<div class="alert alert-error">读取恢复结果失败，请到日志页查看。</div>');
+    }
+  }
+
+  const unsubscribe = subscribeRealtime((frame) => {
+    if (!root.isConnected || !watchedRunId) return;
+    const run = (frame.runs || []).find((item) => item.id === watchedRunId);
+    if (run) {
+      watchedMiss = 0;
+      showResult(`<p>运行 #${run.id} ${statusChip(run.status)}</p>
+        <div class="progress"><div class="progress-bar" style="width:${Math.max(
+          0,
+          Math.min(100, Number(run.percent || 0) * 100)
+        ).toFixed(1)}%"></div></div>
+        <p class="dim mono">${run.percent ? `${(run.percent * 100).toFixed(1)}% · ` : ""}${fmtSpeed(
+          run.speed_bps
+        )}${run.eta_seconds ? ` · 剩余 ${fmtEta(run.eta_seconds)}` : ""}</p>`);
+      return;
+    }
+    watchedMiss += 1;
+    if (watchedMiss >= 2) finishRestore(watchedRunId);
+  });
 
   async function loadSnapshots(preselect) {
     snapshotSelect.innerHTML = '<option value="latest">latest（最新快照）</option>';
@@ -34,34 +74,9 @@ export function initRestore(root) {
   }
 
   function poll(runId) {
-    if (pollTimer) clearInterval(pollTimer);
-    pollTimer = setInterval(async () => {
-      if (!root.isConnected) {
-        clearInterval(pollTimer);
-        return;
-      }
-      try {
-        const run = await api.get(`/api/runs/${runId}`);
-        showResult(`<p>运行 #${run.id} ${statusChip(run.status)}</p>
-          <p class="dim mono">${escapeHtml(run.error_message || "")}</p>
-          ${run.detail?.target_dir ? `<p class="dim mono">目标：${escapeHtml(run.detail.target_dir)}</p>` : ""}`);
-        if (["success", "failed", "canceled", "interrupted"].includes(run.status)) {
-          clearInterval(pollTimer);
-          if (run.status === "success") {
-            showResult(`<div class="alert alert-ok">恢复完成：<span class="mono">${escapeHtml(
-              run.detail?.target_dir || ""
-            )}</span>，共 ${run.detail?.file_count ?? 0} 个文件。</div>`);
-            toast("恢复完成");
-          } else {
-            showResult(`<div class="alert alert-error">恢复结束：${escapeHtml(run.error_code || run.status)} ${escapeHtml(
-              run.error_message || ""
-            )}</div>`);
-          }
-        }
-      } catch (error) {
-        clearInterval(pollTimer);
-      }
-    }, 1500);
+    watchedRunId = runId;
+    watchedMiss = 0;
+    showResult(`<p>运行 #${runId} 已提交，等待开始…</p>`);
   }
 
   taskSelect.addEventListener("change", () => {
@@ -120,4 +135,6 @@ export function initRestore(root) {
       alertInto(alerts, "error", error.message);
     }
   })();
+
+  return () => unsubscribe();
 }

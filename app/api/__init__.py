@@ -10,6 +10,7 @@ from werkzeug.exceptions import HTTPException
 from app.api.auth_api import bp as auth_bp
 from app.api.common import ApiError, fail
 from app.api.logs_api import bp as logs_bp
+from app.api.realtime_api import bp as stream_bp
 from app.api.restore_api import bp as restore_bp
 from app.api.runs_api import bp as runs_bp
 from app.api.settings_api import bp as settings_bp
@@ -28,6 +29,7 @@ ALL_BLUEPRINTS = (
     restore_bp,
     verify_bp,
     logs_bp,
+    stream_bp,
     settings_bp,
     system_bp,
 )
