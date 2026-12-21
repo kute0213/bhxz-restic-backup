@@ -138,3 +138,39 @@ def send_mail(
             if settings.username:
                 client.login(settings.username, settings.password)
             client.send_message(message)
+
+
+def _send_child(settings: MailSettings, recipients: list[str], subject: str, body: str, timeout: int) -> None:
+    """子进程入口：失败时只输出一行原因并以退出码 1 结束。"""
+    import sys
+
+    try:
+        send_mail(settings, recipients, subject, body, timeout=timeout)
+    except Exception as exc:  # noqa: BLE001 - 结果通过退出码回传父进程
+        sys.stderr.write(f"[mail] 发送失败：{exc}\n")
+        sys.exit(1)
+
+
+def start_mail_process(
+    settings: MailSettings,
+    recipients: list[str],
+    subject: str,
+    body: str,
+    timeout: int = 30,
+):
+    """在独立子进程中发送邮件，避免 SMTP 网络等待占住主进程线程。
+
+    返回 `multiprocessing.Process`：调用方 `join()` 后用 `exitcode` 判断结果，
+    0 表示发送成功。使用 spawn 上下文，Windows / Linux 行为一致。
+    """
+    from multiprocessing import get_context
+
+    context = get_context("spawn")
+    process = context.Process(
+        target=_send_child,
+        args=(settings, recipients, subject, body, timeout),
+        name="rb-mail",
+    )
+    process.daemon = False
+    process.start()
+    return process

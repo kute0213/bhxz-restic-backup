@@ -25,6 +25,7 @@ DEFAULT_TASK = {
     "queue_timeout_minutes": None,
     "backup": {
         "mode": "incremental",
+        "read_mode": None,
         "compression": "auto",
         "one_file_system": False,
         "exclude_caches": False,

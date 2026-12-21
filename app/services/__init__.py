@@ -31,12 +31,18 @@ class Services:
             int(logging_cfg.get("retention_days", 180)),
             logging_cfg.get("level", "INFO"),
         )
-        concurrency = self._normalize_concurrency(self.app_config["app"].get("max_concurrent_tasks", 1))
+        concurrency = self._normalize_concurrency(self.app_config["app"].get("max_concurrent_tasks", 2))
+        vss_concurrency = self._normalize_concurrency(
+            self.app_config["app"].get("vss_max_concurrent_tasks", 1)
+        )
         self._concurrency = concurrency
+        self._vss_concurrency = vss_concurrency
         self.gate = ConcurrencyGate(concurrency)
-        # VSS 快照必须独占：同一时刻只允许一个带 --use-fs-snapshot 的备份
-        self.vss_gate = ConcurrencyGate(1)
-        self.executor = ThreadPoolExecutor(max_workers=max(4, concurrency + 2), thread_name_prefix="rb")
+        # VSS 快照专用闸门：默认 1，可配置；VSS 备份同时占用它和普通闸门
+        self.vss_gate = ConcurrencyGate(vss_concurrency)
+        self.executor = ThreadPoolExecutor(
+            max_workers=max(4, concurrency + vss_concurrency + 2), thread_name_prefix="rb"
+        )
         self.progress: dict[int, dict] = {}
         self.cancel_events: dict[int, threading.Event] = {}
         self.environment: dict = {}
@@ -83,39 +89,48 @@ class Services:
         return result
 
     @staticmethod
-    def _normalize_concurrency(value) -> int:
-        """最大并发备份数：默认 1（避免多任务同时 snapshot 触发 VSS 冲突）。"""
+    def _normalize_concurrency(value, default: int = 2) -> int:
+        """并发上限统一收敛到 1~16。"""
         try:
             number = int(value)
         except (TypeError, ValueError):
-            number = 1
+            number = default
         return max(1, min(16, number))
 
     def apply_runtime_settings(self) -> None:
-        """应用可热更新的运行参数：最大并发备份数（闸门 + 线程池）。"""
-        concurrency = self._normalize_concurrency(self.app_config["app"].get("max_concurrent_tasks", 1))
+        """应用可热更新的运行参数：普通并发与 VSS 并发（闸门 + 线程池）。"""
+        concurrency = self._normalize_concurrency(self.app_config["app"].get("max_concurrent_tasks", 2))
+        vss_concurrency = self._normalize_concurrency(
+            self.app_config["app"].get("vss_max_concurrent_tasks", 1), default=1
+        )
         self.gate.resize(concurrency)
-        if concurrency != self._concurrency:
+        self.vss_gate.resize(vss_concurrency)
+        if concurrency != self._concurrency or vss_concurrency != self._vss_concurrency:
             old = self.executor
-            self.executor = ThreadPoolExecutor(max_workers=max(4, concurrency + 2), thread_name_prefix="rb")
+            self.executor = ThreadPoolExecutor(
+                max_workers=max(4, concurrency + vss_concurrency + 2), thread_name_prefix="rb"
+            )
             self._concurrency = concurrency
+            self._vss_concurrency = vss_concurrency
             old.shutdown(wait=False)
             self.log_store.info(
                 "app",
                 "app.concurrency_changed",
-                f"最大并发备份数已调整为 {concurrency}（已提交的任务继续完成）",
+                f"并发上限已调整：普通 {concurrency}、VSS {vss_concurrency}（已提交的任务继续完成）",
             )
 
     def restic_context(self, task: dict) -> ResticContext:
         restic_cfg = self.app_config.get("restic", {})
         backup_cfg = task.get("backup") or {}
+        read_mode = str(backup_cfg.get("read_mode") or restic_cfg.get("default_read_mode") or "vss").lower()
         return ResticContext(
             executable=restic_cfg.get("executable") or "restic",
             repository=task["repository_effective"],
             password_file=task["password_file_effective"],
             host=task.get("host") or self.app_config["app"].get("hostname") or "backup-host",
             compression=backup_cfg.get("compression") or restic_cfg.get("default_compression") or "auto",
-            use_fs_snapshot=bool(restic_cfg.get("use_fs_snapshot", True)),
+            # 只有「读取模式 = VSS」且全局开关允许时才启用 --use-fs-snapshot
+            use_fs_snapshot=bool(restic_cfg.get("use_fs_snapshot", True)) and read_mode == "vss",
             timeout_seconds=int(self.app_config["app"].get("task_timeout_minutes", 360)) * 60,
             cache_dir=str(settings.RESTIC_CACHE_DIR),
         )

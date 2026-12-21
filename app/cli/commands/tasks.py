@@ -150,6 +150,18 @@ def _rule_summary(rule: dict) -> str:
     return " / ".join(parts) or "-"
 
 
+def _read_mode(value):
+    """读取模式参数：vss / normal；global（默认）表示跟随全局设置。"""
+    if value in (None, ""):
+        return None
+    mode = str(value).strip().lower()
+    if mode in ("global", "inherit"):
+        return None
+    if mode not in ("vss", "normal"):
+        raise CliError("读取模式只能是 vss / normal / global")
+    return mode
+
+
 def cmd_create(ctx, argv: list[str]) -> None:
     args = Args(
         argv,
@@ -159,6 +171,7 @@ def cmd_create(ctx, argv: list[str]) -> None:
             "source",
             "description",
             "mode",
+            "read-mode",
             "cron",
             "tag",
             "exclude",
@@ -187,6 +200,7 @@ def cmd_create(ctx, argv: list[str]) -> None:
         "host": args.get("host") or None,
         "backup": {
             "mode": args.get("mode") or "incremental",
+            "read_mode": _read_mode(args.get("read-mode")),
             "compression": args.get("compression") or "auto",
         },
         "schedules": [],
@@ -213,6 +227,7 @@ def cmd_update(ctx, argv: list[str]) -> None:
             "name",
             "description",
             "mode",
+            "read-mode",
             "host",
             "repo",
             "password-file",
@@ -245,6 +260,8 @@ def cmd_update(ctx, argv: list[str]) -> None:
         payload["tags"] = args.all("tag")
     if args.get("mode") is not None:
         payload.setdefault("backup", {})["mode"] = args.get("mode")
+    if args.get("read-mode") is not None:
+        payload.setdefault("backup", {})["read_mode"] = _read_mode(args.get("read-mode"))
     if args.get("compression") is not None:
         payload.setdefault("backup", {})["compression"] = args.get("compression")
     if args.flag("enabled"):
@@ -603,13 +620,13 @@ def register(registry) -> None:
     add(
         "tasks create",
         "新建任务（默认附带一条每日备份计划）",
-        "tasks create --name 名称 --source 路径 [--source 路径2] [--mode incremental|full] [--cron 0 3 * * *] [--no-plan]",
+        "tasks create --name 名称 --source 路径 [--source 路径2] [--mode incremental|full] [--read-mode vss|normal] [--cron 0 3 * * *] [--no-plan]",
         cmd_create,
     )
     add(
         "tasks update",
         "修改任务字段（未给出的字段保持不变）",
-        "tasks update <任务ID> [--name] [--mode] [--host] [--repo] [--tag] [--exclude] [--source] [--enabled|--disabled]",
+        "tasks update <任务ID> [--name] [--mode] [--read-mode vss|normal|global] [--host] [--repo] [--tag] [--exclude] [--source] [--enabled|--disabled]",
         cmd_update,
     )
     add("tasks delete", "删除任务配置（不删仓库）", "tasks delete <任务ID> [--yes]", cmd_delete)

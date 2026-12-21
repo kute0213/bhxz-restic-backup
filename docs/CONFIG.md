@@ -13,7 +13,8 @@ app:
   hostname: "SRV-BACKUP-01"        # 写入快照 --host，跨机区分用
   timezone: "Asia/Shanghai"
   secret_key_file: "data/cache/secret.key"   # 会话与字段加密密钥，首次启动自动生成
-  max_concurrent_tasks: 1          # 最大并发备份数（1~16，默认 1，避免 VSS 冲突；设置页可改，保存后立即生效）
+  max_concurrent_tasks: 2          # 普通最大并发备份数（1~16，默认 2；非 VSS 备份使用）
+  vss_max_concurrent_tasks: 1      # VSS 最大并发备份数（1~16，默认 1；VSS 备份同时占用 VSS 与普通槽位）
   queue_timeout_minutes: 15        # 排队超时（1~1440 分钟，任务可单独覆盖；超时按 QUEUE_TIMEOUT 失败）
   task_timeout_minutes: 360        # 单次命令超时
   admin_username: "admin"
@@ -28,7 +29,8 @@ paths:
 restic:
   executable: "restic"             # 允许绝对路径，如 "C:/Program Files/restic/restic.exe"
   default_compression: "auto"      # auto|off|max
-  use_fs_snapshot: true            # 全局强制，Windows 必须为 true
+  default_read_mode: "vss"         # 默认数据读取模式：vss（热备份）/ normal（普通读取）
+  use_fs_snapshot: true            # 全局开关，Windows 必须为 true；任务 read_mode=normal 时不启用 VSS
 
 defaults:
   retention:
@@ -63,9 +65,11 @@ logging:
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `app.hostname` | str | 是 | 快照 host 标识，建议用计算机名 |
-| `app.max_concurrent_tasks` | int | 是 | 1~16，默认 1（避免多个备份同时触发 VSS 冲突）；设置页或 `settings set system.max_concurrent_tasks` 修改后立即调整并发闸门与线程池，运行中的备份不受影响 |
+| `app.max_concurrent_tasks` | int | 是 | 1~16，默认 2；**普通**（非 VSS）备份的并发上限，设置页或 `settings set system.max_concurrent_tasks` 修改后立即生效 |
+| `app.vss_max_concurrent_tasks` | int | 是 | 1~16，默认 1；**VSS** 备份的并发上限。VSS 任务会同时占用一个 VSS 槽位和一个普通槽位 |
 | `app.queue_timeout_minutes` | int | 是 | 1~1440，默认 15；任务排队等待执行槽位的上限，超时标记 `QUEUE_TIMEOUT`；任务级 `queue_timeout_minutes` 可覆盖 |
-| `restic.use_fs_snapshot` | bool | 是 | Windows 上必须 true，false 仅用于排障；启用后备份走 VSS 独占槽位（同一时刻最多 1 个） |
+| `restic.default_read_mode` | str | 是 | `vss` / `normal`，默认 `vss`；任务未指定 `backup.read_mode` 时使用 |
+| `restic.use_fs_snapshot` | bool | 是 | Windows 上必须 true，false 仅用于排障；总开关，任务 `read_mode=normal` 时不会启用 VSS |
 | `alerts.disk_free_*` | int | 是 | 磁盘水位告警与阻断阈值 |
 | `alerts.on_success` | bool | 是 | 是否发送成功汇总邮件（全局，任务内不再配置） |
 | `logging.retention_days` | int | 是 | DuckDB 日志清理周期 |
@@ -118,6 +122,7 @@ queue_timeout_minutes: null                 # 排队超时覆盖；null = 跟随
 
 backup:
   mode: "incremental"                       # 默认备份模式：incremental / full
+  read_mode: null                          # 数据读取模式：vss / normal；null = 跟随 restic.default_read_mode
   compression: "auto"
   one_file_system: false
   exclude_caches: false
@@ -187,6 +192,7 @@ retention:
 | `host` | str \| null | 否 | 覆盖 `restic --host`；不允许空白字符 |
 | `queue_timeout_minutes` | int \| null | 否 | 1~1440；任务排队超时，留空/null 跟随 `app.queue_timeout_minutes` |
 | `backup.mode` | str | 是 | `incremental` / `full`；**所有「备份」动作与「立即备份」都按它执行**，计划内不再单独选择 |
+| `backup.read_mode` | str \| null | 否 | `vss` / `normal`；空或 null 跟随 `restic.default_read_mode`；VSS 会占用 VSS 并发槽位 |
 | `backup.compression` | str | 是 | `auto` / `max` / `off` |
 | `backup.one_file_system` / `exclude_caches` / `skip_if_unchanged` | bool | 是 | 对应 restic 同名参数 |
 | `backup.exclude_larger` | str \| null | 否 | 如 `50M` / `2G` / `512K` |
@@ -251,7 +257,9 @@ password_file_effective = task.password_file  or  <passwords_root>/<task.id>.key
 | `smtp.from_name` | 发件人显示名 | 否 |
 | `alert.recipients` | 收件人列表（数组），**全局唯一来源** | 否 |
 | `system.hostname_override` | 覆盖 app.yaml 的主机名 | 否 |
-| `system.max_concurrent_tasks` | 最大并发备份数（写回 `app.yaml`，立即生效） | 否 |
+| `system.max_concurrent_tasks` | 普通最大并发备份数（写回 `app.yaml`，立即生效） | 否 |
+| `system.vss_max_concurrent_tasks` | VSS 最大并发备份数（写回 `app.yaml`，默认 1） | 否 |
+| `system.default_read_mode` | 默认数据读取模式 `vss` / `normal`（写回 `app.yaml`） | 否 |
 | `system.queue_timeout_minutes` | 排队超时分钟数（写回 `app.yaml`，立即生效） | 否 |
 | `storage.backup_root` | 统一备份位置读写入口，**实际写回 `app.yaml`** | 否 |
 

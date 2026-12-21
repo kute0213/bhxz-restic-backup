@@ -2,7 +2,7 @@
 
 restic 引擎 + Python 编排 + Flask 管理面板。增量去重备份、VSS 热备份、定时全量基线、保留策略、校验与恢复演练、失败邮件告警、MCSM 风格可视化面板。
 
-**当前版本：v0.7.0（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
+**当前版本：v0.8.0（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
 
 ## 快速导航
 
@@ -43,8 +43,8 @@ python cli.py serve shell   # 面板 + 控制台同进程（MCSM 可下发命令
 - 元数据 SQLite（`data/db`），结构化日志 DuckDB（`data/logs`），仓库密码默认 `data/passwords`，临时与导出在 `data/temp`、`data/exports`；
 - 日志面板走 **SSE 实时推送**（首帧 100 条，滚到顶部向上加载更早），任务/快照/运行记录统一分段加载；
 - **CLI 的所有输出都是日志**：统一头部 `[2026-12-21 00:39:49] [INFO] [cli] [cli.output] 内容`，同时写入 DuckDB 与 `app.log`，可用 `logs tail` 回看；`--json` 单次模式保持纯净；
-- **最大并发备份数默认 1**（避免多个备份同时触发 VSS 冲突），设置页「系统 → 最大并发备份数」可调 1~16，保存后立即生效；
-- **VSS 快照永远串行**：带 `--use-fs-snapshot` 的备份独占一个固定为 1 的槽位，其余操作才受并发配置限制；
+- **普通并发默认 2、VSS 并发默认 1**：设置页「系统」可分别调 1~16，保存后立即生效；
+- **备份数据读取模式可选**：全局默认（VSS / 非 VSS）+ 任务级覆盖；VSS 备份同时占用一个 VSS 槽位和一个普通槽位；
 - **排队超时可配置**：全局 `queue_timeout_minutes`（默认 15 分钟）+ 任务级覆盖，超时运行标记 `QUEUE_TIMEOUT`；
 - 调度由面板主进程内的 APScheduler 承担（不另起进程、不用 Windows 计划任务），守护进程用 NSSM 保证存活；
 - 备份链路对源目录只读，验收阶段用 SHA256 清单证明零改动。

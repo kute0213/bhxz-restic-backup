@@ -544,6 +544,75 @@ table.data .actions {
   }
 }
 
+/* 表单紧凑化：去掉卡片内多余行距与末项空隙 */
+.form-body > .field,
+.form-body > .field-row,
+.form-body > .check,
+.form-body > .btn-row {
+  margin-bottom: 12px;
+}
+
+.form-body > .field:last-child,
+.form-body > .field-row:last-child,
+.form-body > .btn-row:last-child,
+.form-body > .check:last-child {
+  margin-bottom: 0;
+}
+
+.form-body .field-row + .field,
+.form-body .field + .field-row {
+  margin-top: 0;
+}
+
+/* cron：只读展示 + 可视化编辑按钮 */
+.cron-display {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-sm);
+}
+
+.cron-display .input {
+  flex: 1 1 auto;
+  cursor: pointer;
+}
+
+.cron-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+
+.cron-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.cron-chip button {
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  padding: 0 2px;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.cron-chip button:hover {
+  color: var(--danger);
+}
+
+.code-block.code-scroll {
+  max-height: 200px;
+}
+
 /* 代码块 */
 .code-block {
   background: var(--surface-2);

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 from typing import TYPE_CHECKING
 
@@ -60,7 +61,13 @@ class AlertService:
         mail_settings = settings or mailer.load_mail_settings()
         subject = "[备份系统] 测试邮件"
         body = f"这是一封测试邮件，发送时间：{now_iso()}\n如果你收到它，说明 SMTP 配置可用。\n"
-        mailer.send_mail(mail_settings, recipients, subject, body)
+        process = mailer.start_mail_process(mail_settings, recipients, subject, body)
+        process.join(timeout=60)
+        if process.is_alive():
+            process.terminate()
+            raise RuntimeError("测试邮件发送超时（60 秒）")
+        if process.exitcode != 0:
+            raise RuntimeError("测试邮件发送失败，请检查 SMTP 配置与网络")
 
     # ------------------------------------------------------------ 分发
 
@@ -112,7 +119,8 @@ class AlertService:
         self.services.log_store.info(
             "alert", "alert.enqueued", f"告警已入队：{subject}", task_id=task_id, run_id=run_id
         )
-        self.services.executor.submit(self._deliver, alert_id, mail_settings, recipients, subject, body)
+        # 邮件在独立进程发送，这里只启动一个守护线程等待结果，不占用备份线程池
+        self._deliver(alert_id, mail_settings, recipients, subject, body)
 
     def _recipients(self, task: dict | None = None) -> list[str]:
         """收件人统一来自设置页（全局告警配置）。"""
@@ -126,12 +134,34 @@ class AlertService:
         subject: str,
         body: str,
     ) -> None:
+        """启动独立线程监控邮件子进程，主线程（备份/调度）立即返回。"""
+        threading.Thread(
+            target=self._deliver_loop,
+            args=(alert_id, mail_settings, recipients, subject, body),
+            name=f"alert-mail-{alert_id}",
+            daemon=True,
+        ).start()
+
+    def _deliver_loop(
+        self,
+        alert_id: int,
+        mail_settings: mailer.MailSettings,
+        recipients: list[str],
+        subject: str,
+        body: str,
+    ) -> None:
         attempts = max(1, int(self.services.app_config.get("alerts", {}).get("max_attempts", 3)))
         delays = [1, 5, 15]
         last_error = ""
         for index in range(attempts):
             try:
-                mailer.send_mail(mail_settings, recipients, subject, body)
+                process = mailer.start_mail_process(mail_settings, recipients, subject, body)
+                process.join(timeout=120)
+                if process.is_alive():
+                    process.terminate()
+                    raise RuntimeError("发送进程超时（120 秒）")
+                if process.exitcode != 0:
+                    raise RuntimeError(f"发送进程退出码 {process.exitcode}")
                 dao.mark_alert_sent(alert_id)
                 self.services.log_store.info(
                     "alert", "alert.sent", f"告警邮件已发送：{subject} → {', '.join(recipients)}"

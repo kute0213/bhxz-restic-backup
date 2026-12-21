@@ -72,6 +72,10 @@
   align-items: start;
 }
 
+.form-grid > .card-wide {
+  grid-column: 1 / -1;
+}
+
 .form-body {
   display: flex;
   flex-direction: column;
@@ -105,16 +109,26 @@
 }
 
 .filter-bar {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--gap-sm);
   align-items: center;
+}
+
+.filter-bar .input {
+  flex: 1 1 150px;
+  min-width: 140px;
+}
+
+.filter-bar .btn {
+  flex: 0 0 auto;
 }
 
 .info-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: var(--gap-lg);
+  gap: var(--gap-lg) var(--gap);
+  align-items: start;
 }
 
 .info-item {

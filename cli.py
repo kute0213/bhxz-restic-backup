@@ -309,7 +309,10 @@ def main(argv: list[str] | None = None) -> int:
     serve.add_argument("--port", type=int, default=int(os.environ.get("RB_PORT", "8000")))
     serve.add_argument("--debug", action="store_true")
     serve.add_argument(
-        "--threads", type=int, default=int(os.environ.get("RB_THREADS", "16")), help="Waitress 工作线程数（默认 16）"
+        "--threads",
+        type=int,
+        default=int(os.environ.get("RB_THREADS", "32")),
+        help="Waitress 工作线程数（默认 32；SSE 日志长连接会各占一个线程）",
     )
     serve.set_defaults(func=cmd_serve)
 
@@ -362,4 +365,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    from multiprocessing import freeze_support
+
+    freeze_support()
     sys.exit(main())

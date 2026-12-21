@@ -29,6 +29,7 @@ SIZE_PATTERN = re.compile(r"^\d+(\.\d+)?[kKmMgGtT](i?[bB])?$")
 DURATION_PATTERN = re.compile(r"^\d+[hdwmy]$")
 COMPRESSION_MODES = ("auto", "max", "off")
 BACKUP_MODES = ("incremental", "full")
+READ_MODES = ("vss", "normal")
 ACTIONS = ("backup", "check", "restore_test", "forget")
 ACTION_NAMES = {
     "backup": "备份",
@@ -278,6 +279,10 @@ class TaskService:
         mode = str(backup_raw.get("mode") or "incremental").strip().lower()
         if mode not in BACKUP_MODES:
             raise TaskError("backup.mode 只能是 incremental 或 full", "backup.mode")
+        read_mode_raw = str(backup_raw.get("read_mode") or "").strip().lower()
+        if read_mode_raw and read_mode_raw not in READ_MODES:
+            raise TaskError("backup.read_mode 只能是 vss 或 normal", "backup.read_mode")
+        read_mode = read_mode_raw or None
         compression = str(backup_raw.get("compression") or "auto").strip().lower()
         if compression not in COMPRESSION_MODES:
             raise TaskError("backup.compression 只能是 auto / max / off", "backup.compression")
@@ -292,6 +297,7 @@ class TaskService:
                 )
         backup = {
             "mode": mode,
+            "read_mode": read_mode,
             "compression": compression,
             "one_file_system": _as_bool(backup_raw.get("one_file_system"), False),
             "exclude_caches": _as_bool(backup_raw.get("exclude_caches"), False),

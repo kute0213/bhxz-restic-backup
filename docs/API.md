@@ -96,7 +96,7 @@
   "exclude_patterns": ["*/node_modules"],
   "tags": ["prod"],
   "queue_timeout_minutes": 15,
-  "backup": { "mode": "incremental", "compression": "auto" },
+  "backup": { "mode": "incremental", "read_mode": "vss", "compression": "auto" },
   "schedules": [
     { "name": "每日备份", "action": "backup", "cron": "0 3,15 * * *", "timezone": "Asia/Shanghai" },
     { "name": "每周校验", "action": "check", "cron": "0 5 * * 6", "read_data_subset": "5%" },
@@ -253,13 +253,14 @@
 {
   "smtp": {"host": "smtp.exmail.qq.com", "port": 465, "security": "ssl", "username": "backup@example.com", "password": "******", "from_addr": "backup@example.com", "from_name": "备份系统"},
   "alerts": {"enabled": true, "recipients": ["ops@example.com"], "min_level": "error", "on_success": false, "cooldown_minutes": 30},
-  "system": {"hostname": "SRV-BACKUP-01", "max_concurrent_tasks": 4, "queue_timeout_minutes": 15}
+  "system": {"hostname": "SRV-BACKUP-01", "max_concurrent_tasks": 4, "vss_max_concurrent_tasks": 1, "queue_timeout_minutes": 15, "default_read_mode": "vss"}
 }
 ```
 
-`system.max_concurrent_tasks` 取值 1~16，保存后立即调整并发闸门与线程池，正在执行的备份不受影响（非法值返回 422）。
+`system.max_concurrent_tasks`（普通）与 `system.vss_max_concurrent_tasks`（VSS）取值均为 1~16，保存后立即调整对应并发闸门与线程池，正在执行的备份不受影响（非法值返回 422）。
+VSS 备份会同时占用一个 VSS 槽位和一个普通槽位，因此 VSS 备份的实际并发数不会超过两个上限中的较小值。
 `system.queue_timeout_minutes` 取值 1~1440（分钟），保存后立即生效；任务级 `queue_timeout_minutes` 可单独覆盖，超时的运行标记为 `failed` 且 `error_code=QUEUE_TIMEOUT`。
-带 `--use-fs-snapshot` 的备份始终独占 VSS 槽位，即使 `max_concurrent_tasks` 大于 1 也不会并行执行多个 VSS 快照。
+`system.default_read_mode` 取值 `vss` / `normal`，任务未指定 `backup.read_mode` 时使用。
 
 修改统一备份位置：
 

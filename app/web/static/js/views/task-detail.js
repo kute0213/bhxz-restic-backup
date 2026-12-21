@@ -40,6 +40,8 @@ function retentionText(rule) {
 
 function backupText(backup) {
   const parts = [backup.mode === "full" ? "默认全量" : "默认增量", `压缩 ${backup.compression || "auto"}`];
+  const readMode = backup.read_mode === "normal" ? "非 VSS" : backup.read_mode === "vss" ? "VSS" : "跟随全局";
+  parts.push(`读取 ${readMode}`);
   if (backup.one_file_system) parts.push("不跨文件系统");
   if (backup.exclude_caches) parts.push("跳过缓存目录");
   if (backup.exclude_larger) parts.push(`超过 ${backup.exclude_larger} 跳过`);

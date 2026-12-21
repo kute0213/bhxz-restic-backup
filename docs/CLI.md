@@ -120,6 +120,7 @@ python cli.py serve shell           :: 面板 + 控制台同进程（MCSM 推荐
 | `--source` / `-s` | 源目录，可重复；也可直接写在末尾 |
 | `--description` | 说明 |
 | `--mode` | `incremental`（默认）/ `full` |
+| `--read-mode` | 数据读取模式：`vss` / `normal` / `global`（默认，跟随全局 `restic.default_read_mode`） |
 | `--cron` | 默认计划的 cron，默认 `0 3 * * *`，可不加引号写 5 段 |
 | `--no-plan` | 不创建默认计划（仅手动执行） |
 | `--tag` / `-t` | 标签，可重复 |
@@ -132,7 +133,7 @@ python cli.py serve shell           :: 面板 + 控制台同进程（MCSM 推荐
 | `--plan-name` | 默认计划名称 |
 | `--timezone` | 计划时区 |
 
-`tasks update` 支持 `--name --description --mode --host --repo --password-file --source --exclude --tag --compression --enabled --disabled`。
+`tasks update` 支持 `--name --description --mode --read-mode --host --repo --password-file --source --exclude --tag --compression --enabled --disabled`。
 
 计划通用参数：
 
@@ -239,7 +240,9 @@ python cli.py serve shell           :: 面板 + 控制台同进程（MCSM 推荐
 | `alerts.cooldown_minutes` | 整数 |
 | `alerts.recipients` | 逗号分隔的邮箱 |
 | `system.hostname` | 快照主机标识 |
-| `system.max_concurrent_tasks` | 1~16，最大并发备份数，保存后立即生效 |
+| `system.max_concurrent_tasks` | 1~16，普通最大并发备份数，保存后立即生效 |
+| `system.vss_max_concurrent_tasks` | 1~16，VSS 最大并发备份数（默认 1），保存后立即生效 |
+| `system.default_read_mode` | `vss` / `normal`，默认数据读取模式 |
 | `system.queue_timeout_minutes` | 1~1440，排队超时分钟数，保存后立即生效（任务可单独覆盖） |
 | `storage.backup_root` | 绝对路径；需配合 `--apply-mode new_only\|follow`，`--dry-run` 可预演 |
 

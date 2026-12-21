@@ -31,7 +31,9 @@ def cmd_status(ctx, _argv: list[str]) -> None:
         "scheduled_jobs": state.get("job_count"),
         "concurrency": ctx.services.gate.limit,
         "concurrency_in_use": ctx.services.gate.in_use,
+        "vss_concurrency": ctx.services.vss_gate.limit,
         "vss_in_use": ctx.services.vss_gate.in_use,
+        "default_read_mode": ctx.services.app_config.get("restic", {}).get("default_read_mode", "vss"),
         "queue_timeout_minutes": ctx.services.app_config["app"].get("queue_timeout_minutes"),
         "restic": _restic_version(ctx),
         "is_admin": bool(ctx.services.environment.get("is_admin")),
@@ -50,7 +52,8 @@ def cmd_status(ctx, _argv: list[str]) -> None:
             "调度器": "运行中" if payload["running"] else "未启动",
             "已注册计划": state.get("job_count"),
             "并发备份": f"{payload['concurrency_in_use']}/{payload['concurrency']}",
-            "VSS 槽位": f"{payload['vss_in_use']}/1（独占）",
+            "VSS 槽位": f"{payload['vss_in_use']}/{payload['vss_concurrency']}",
+            "默认读取模式": "VSS" if payload["default_read_mode"] == "vss" else "非 VSS",
             "排队超时": f"{payload['queue_timeout_minutes']} 分钟",
             "restic": payload["restic"],
             "管理员权限": "是" if payload["is_admin"] else "否",
@@ -187,7 +190,9 @@ SETTING_KEYS = {
     "alerts.cooldown_minutes": "告警冷却分钟数",
     "alerts.recipients": "收件人（逗号分隔）",
     "system.hostname": "快照主机标识",
-    "system.max_concurrent_tasks": "最大并发备份数（1~16，立即生效）",
+    "system.max_concurrent_tasks": "普通最大并发备份数（1~16，立即生效）",
+    "system.vss_max_concurrent_tasks": "VSS 最大并发备份数（1~16，默认 1）",
+    "system.default_read_mode": "默认备份读取模式（vss / normal）",
     "system.queue_timeout_minutes": "排队超时分钟数（1~1440，立即生效）",
     "storage.backup_root": "统一备份位置（需配合 --apply-mode）",
 }
@@ -253,11 +258,30 @@ def cmd_settings_set(ctx, argv: list[str]) -> None:
 
     if key == "system.max_concurrent_tasks":
         if not value.isdigit() or not 1 <= int(value) <= 16:
-            raise CliError("最大并发备份数必须是 1~16 的整数")
+            raise CliError("普通最大并发备份数必须是 1~16 的整数")
         config.setdefault("app", {})["max_concurrent_tasks"] = int(value)
         config_store.save_app_config(config)
         ctx.services.reload_all(force=True)
-        ctx.out.ok(f"最大并发备份数已调整为 {value}（立即生效，正在执行的备份不受影响）")
+        ctx.out.ok(f"普通最大并发备份数已调整为 {value}（立即生效，正在执行的备份不受影响）")
+        return
+
+    if key == "system.vss_max_concurrent_tasks":
+        if not value.isdigit() or not 1 <= int(value) <= 16:
+            raise CliError("VSS 最大并发备份数必须是 1~16 的整数")
+        config.setdefault("app", {})["vss_max_concurrent_tasks"] = int(value)
+        config_store.save_app_config(config)
+        ctx.services.reload_all(force=True)
+        ctx.out.ok(f"VSS 最大并发备份数已调整为 {value}（默认 1，建议保持 1）")
+        return
+
+    if key == "system.default_read_mode":
+        mode = value.strip().lower()
+        if mode not in ("vss", "normal"):
+            raise CliError("默认读取模式只能是 vss 或 normal")
+        config.setdefault("restic", {})["default_read_mode"] = mode
+        config_store.save_app_config(config)
+        ctx.services.reload_all(force=True)
+        ctx.out.ok(f"默认备份读取模式已调整为 {mode}")
         return
 
     if key == "system.queue_timeout_minutes":

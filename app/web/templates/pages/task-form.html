@@ -76,13 +76,24 @@
     <section class="card">
       <header class="card-head"><h2>备份参数</h2></header>
       <div class="card-body form-body">
-        <label class="field">
-          <span>默认备份模式（供「立即备份」与未单独指定的计划使用）</span>
-          <select class="input" id="f-backup-mode">
-            <option value="incremental">增量备份（默认，只上传变化数据）</option>
-            <option value="full">每次全量（快照带 tag=full，受保留策略保底）</option>
-          </select>
-        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>默认备份模式（供「立即备份」与未单独指定的计划使用）</span>
+            <select class="input" id="f-backup-mode">
+              <option value="incremental">增量备份（默认，只上传变化数据）</option>
+              <option value="full">每次全量（快照带 tag=full，受保留策略保底）</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>数据读取模式</span>
+            <select class="input" id="f-read-mode">
+              <option value="">跟随全局设置</option>
+              <option value="vss">VSS 热备份（占用 VSS 并发槽位）</option>
+              <option value="normal">非 VSS（普通文件读取）</option>
+            </select>
+            <small class="dim">VSS 适合 Windows 上正在写入的文件；非 VSS 只占用普通并发槽位</small>
+          </label>
+        </div>
         <div class="field-row">
           <label class="field">
             <span>快照主机标识（--host）</span>

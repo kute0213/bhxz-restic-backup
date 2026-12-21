@@ -23,10 +23,9 @@ nssm start ResticBackup
 
 服务的作用只是让主进程持续存活与自动重启，**调度逻辑本身仍在主进程内**：任务注册、下次执行时间、排队与并发控制都由主进程内存态持有，不落系统计划任务。
 
-> 日志页使用 SSE 长连接，会占用一个 Waitress 工作线程。默认线程数 16，可用 `python cli.py serve --threads 32` 或环境变量 `RB_THREADS` 上调；若日志出现 `Task queue depth` 告警，说明并发请求已排队，应适当增加线程数。
-
-> 日常运维也可直接用 `python cli.py shell` 进入交互式控制台（备份、校验、清理、日志、设置等 60+ 命令），
-> 控制台模式会关闭日志的控制台落点，避免异步日志打断输入输出；详见 [CLI 手册](CLI.md)。
+> 日志页使用 SSE 长连接，每个打开的日志页会占用一个 Waitress 工作线程。默认线程数已提高到 **32**，可用 `python cli.py serve --threads 48` 或环境变量 `RB_THREADS` 上调；若日志出现 `Task queue depth` 告警，说明 HTTP 请求已开始排队，优先增加线程数或减少同时打开的日志页。备份/校验/清理在独立线程池执行、邮件在独立子进程执行，不会占用 Waitress 线程。
+>
+> 控制台模式（`python cli.py shell`）的输出本身就是日志，会同时写入 DuckDB 与 `app.log`；详见 [CLI 手册](CLI.md)。
 
 > 需要「面板常驻 + 可下发命令 + 日志照常输出」时，用 `python cli.py serve shell`：
 > 面板在后台线程运行，前台是完整 shell，MCSM 可继续采集 stdout 并向 stdin 写入 `status`、`backup ...` 等命令。
@@ -120,8 +119,8 @@ restic -r D:\backup\prod-web --password-file D:\restic-backup\data\passwords\pro
 
 1. 面板任务详情看「下次执行时间」是否为空 → cron 解析失败；
 2. `enabled` 是否为 true；
-3. 并发已满（`max_concurrent_tasks`），任务会排队；排队超过 `queue_timeout_minutes`（任务级优先，否则取全局，默认 15 分钟）会以 `QUEUE_TIMEOUT` 失败，需检查是否有长时间运行的任务或调大超时；
-4. 带 `--use-fs-snapshot` 的备份独占 VSS 槽位（同一时刻只允许 1 个），多个备份任务同时到点时会依次串行执行；
+3. 并发已满（普通 `max_concurrent_tasks` 默认 2；VSS `vss_max_concurrent_tasks` 默认 1），任务会排队；排队超过 `queue_timeout_minutes`（任务级优先，否则取全局，默认 15 分钟）会以 `QUEUE_TIMEOUT` 失败；
+4. VSS 备份会同时占用一个 VSS 槽位和一个普通槽位，多个 VSS 任务同时到点时会按 VSS 上限串行执行；若希望并发，可调大 VSS 并发上限（不建议 >1，易触发 VSS 冲突）；
 5. 系统时区与 `schedule.timezone` 是否一致。
 
 ### 4.7 改了统一备份位置后任务找不到仓库

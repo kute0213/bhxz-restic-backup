@@ -34,8 +34,10 @@ def get_settings():
                 "timezone": svc.app_config["app"].get("timezone"),
                 "base_url": dao.get_setting("system.base_url") or "",
                 "max_concurrent_tasks": svc.app_config["app"].get("max_concurrent_tasks"),
+                "vss_max_concurrent_tasks": svc.app_config["app"].get("vss_max_concurrent_tasks"),
                 "queue_timeout_minutes": svc.app_config["app"].get("queue_timeout_minutes"),
                 "task_timeout_minutes": svc.app_config["app"].get("task_timeout_minutes"),
+                "default_read_mode": svc.app_config.get("restic", {}).get("default_read_mode", "vss"),
             },
             "admin": {
                 "username": settings.ADMIN_USERNAME,
@@ -91,14 +93,42 @@ def update_settings():
                 concurrency = int(system["max_concurrent_tasks"])
             except (TypeError, ValueError):
                 raise ApiError(
-                    "VALIDATION_FAILED", "最大并发备份数必须是整数", 422, "system.max_concurrent_tasks"
+                    "VALIDATION_FAILED", "普通最大并发备份数必须是整数", 422, "system.max_concurrent_tasks"
                 ) from None
             if concurrency < 1 or concurrency > 16:
                 raise ApiError(
-                    "VALIDATION_FAILED", "最大并发备份数必须在 1~16 之间", 422, "system.max_concurrent_tasks"
+                    "VALIDATION_FAILED", "普通最大并发备份数必须在 1~16 之间", 422, "system.max_concurrent_tasks"
                 )
             config = config_store.load_app_config()
             config.setdefault("app", {})["max_concurrent_tasks"] = concurrency
+            config_store.save_app_config(config)
+            svc.reload_all(force=True)
+        if "vss_max_concurrent_tasks" in system:
+            try:
+                vss_concurrency = int(system["vss_max_concurrent_tasks"])
+            except (TypeError, ValueError):
+                raise ApiError(
+                    "VALIDATION_FAILED", "VSS 最大并发备份数必须是整数", 422, "system.vss_max_concurrent_tasks"
+                ) from None
+            if vss_concurrency < 1 or vss_concurrency > 16:
+                raise ApiError(
+                    "VALIDATION_FAILED",
+                    "VSS 最大并发备份数必须在 1~16 之间",
+                    422,
+                    "system.vss_max_concurrent_tasks",
+                )
+            config = config_store.load_app_config()
+            config.setdefault("app", {})["vss_max_concurrent_tasks"] = vss_concurrency
+            config_store.save_app_config(config)
+            svc.reload_all(force=True)
+        if "default_read_mode" in system:
+            read_mode = str(system["default_read_mode"] or "").strip().lower()
+            if read_mode not in ("vss", "normal"):
+                raise ApiError(
+                    "VALIDATION_FAILED", "默认读取模式只能是 vss 或 normal", 422, "system.default_read_mode"
+                )
+            config = config_store.load_app_config()
+            config.setdefault("restic", {})["default_read_mode"] = read_mode
             config_store.save_app_config(config)
             svc.reload_all(force=True)
         if "queue_timeout_minutes" in system:

@@ -108,26 +108,43 @@
       </div>
     </section>
 
-    <section class="card">
+    <section class="card card-wide">
       <header class="card-head"><h2>系统</h2></header>
       <div class="card-body form-body">
         <div class="field-row">
           <label class="field"><span>主机名（写入快照 --host）</span><input class="input mono" id="sys-hostname"></label>
           <label class="field"><span>面板访问地址（用于邮件链接）</span><input class="input mono" id="sys-base-url" placeholder="http://127.0.0.1:8000"></label>
+        </div>
+        <div class="field-row">
           <label class="field">
-            <span>最大并发备份数</span>
-            <input class="input" type="number" id="sys-concurrency" min="1" max="16" value="1">
-            <small class="dim">1~16，默认 1（避免多个备份同时触发 VSS 冲突）；保存后立即生效，正在执行的备份不会被中断</small>
+            <span>普通最大并发备份数</span>
+            <input class="input" type="number" id="sys-concurrency" min="1" max="16" value="2">
+            <small class="dim">1~16，默认 2；非 VSS 备份最多同时执行多少个</small>
           </label>
+          <label class="field">
+            <span>VSS 最大并发备份数</span>
+            <input class="input" type="number" id="sys-vss-concurrency" min="1" max="16" value="1">
+            <small class="dim">1~16，默认 1；VSS 备份会同时占用一个 VSS 槽位和一个普通槽位</small>
+          </label>
+        </div>
+        <div class="field-row">
           <label class="field">
             <span>排队超时（分钟）</span>
             <input class="input" type="number" id="sys-queue-timeout" min="1" max="1440" value="15">
             <small class="dim">任务等待执行槽位的最长时间，默认 15 分钟；超时按 QUEUE_TIMEOUT 失败。任务可单独覆盖</small>
           </label>
+          <label class="field">
+            <span>默认备份读取模式</span>
+            <select class="input" id="sys-read-mode">
+              <option value="vss">VSS 热备份（Windows 推荐）</option>
+              <option value="normal">非 VSS（普通文件读取）</option>
+            </select>
+            <small class="dim">任务未单独指定时生效；也可在任务「备份参数」里逐个覆盖</small>
+          </label>
         </div>
         <button class="btn btn-primary" data-action="save-system">保存系统设置</button>
         <div class="divider"></div>
-        <pre class="code-block" id="sys-info">加载中…</pre>
+        <pre class="code-block code-scroll" id="sys-info">加载中…</pre>
       </div>
     </section>
   </div>
