@@ -34,6 +34,8 @@ class Services:
         concurrency = self._normalize_concurrency(self.app_config["app"].get("max_concurrent_tasks", 1))
         self._concurrency = concurrency
         self.gate = ConcurrencyGate(concurrency)
+        # VSS 快照必须独占：同一时刻只允许一个带 --use-fs-snapshot 的备份
+        self.vss_gate = ConcurrencyGate(1)
         self.executor = ThreadPoolExecutor(max_workers=max(4, concurrency + 2), thread_name_prefix="rb")
         self.progress: dict[int, dict] = {}
         self.cancel_events: dict[int, threading.Event] = {}

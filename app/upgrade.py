@@ -24,7 +24,8 @@ from app.storage.config_store import DEFAULT_TASK
 # 配置文件结构版本：新增默认键或数据库列时 +1
 # v3：任务由「单个 schedule / full_backup / verify / notify」迁移为
 #     「执行计划列表 schedules + 保留策略列表 retention.rules」，告警改为全局配置。
-CURRENT_CONFIG_VERSION = 3
+# v4：新增 app.queue_timeout_minutes 与任务级 queue_timeout_minutes（排队超时）。
+CURRENT_CONFIG_VERSION = 4
 
 
 def _missing_paths(default: dict, current: dict, prefix: str = "") -> list[str]:

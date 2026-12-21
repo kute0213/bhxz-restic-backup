@@ -120,8 +120,9 @@ restic -r D:\backup\prod-web --password-file D:\restic-backup\data\passwords\pro
 
 1. 面板任务详情看「下次执行时间」是否为空 → cron 解析失败；
 2. `enabled` 是否为 true；
-3. 并发已满（`max_concurrent_tasks`），任务会排队但不会丢弃；
-4. 系统时区与 `schedule.timezone` 是否一致。
+3. 并发已满（`max_concurrent_tasks`），任务会排队；排队超过 `queue_timeout_minutes`（任务级优先，否则取全局，默认 15 分钟）会以 `QUEUE_TIMEOUT` 失败，需检查是否有长时间运行的任务或调大超时；
+4. 带 `--use-fs-snapshot` 的备份独占 VSS 槽位（同一时刻只允许 1 个），多个备份任务同时到点时会依次串行执行；
+5. 系统时区与 `schedule.timezone` 是否一致。
 
 ### 4.7 改了统一备份位置后任务找不到仓库
 

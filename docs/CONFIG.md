@@ -14,6 +14,7 @@ app:
   timezone: "Asia/Shanghai"
   secret_key_file: "data/cache/secret.key"   # 会话与字段加密密钥，首次启动自动生成
   max_concurrent_tasks: 1          # 最大并发备份数（1~16，默认 1，避免 VSS 冲突；设置页可改，保存后立即生效）
+  queue_timeout_minutes: 15        # 排队超时（1~1440 分钟，任务可单独覆盖；超时按 QUEUE_TIMEOUT 失败）
   task_timeout_minutes: 360        # 单次命令超时
   admin_username: "admin"
   # 管理员密码哈希存 SQLite settings，不写在此文件
@@ -63,7 +64,8 @@ logging:
 |---|---|---|---|
 | `app.hostname` | str | 是 | 快照 host 标识，建议用计算机名 |
 | `app.max_concurrent_tasks` | int | 是 | 1~16，默认 1（避免多个备份同时触发 VSS 冲突）；设置页或 `settings set system.max_concurrent_tasks` 修改后立即调整并发闸门与线程池，运行中的备份不受影响 |
-| `restic.use_fs_snapshot` | bool | 是 | Windows 上必须 true，false 仅用于排障 |
+| `app.queue_timeout_minutes` | int | 是 | 1~1440，默认 15；任务排队等待执行槽位的上限，超时标记 `QUEUE_TIMEOUT`；任务级 `queue_timeout_minutes` 可覆盖 |
+| `restic.use_fs_snapshot` | bool | 是 | Windows 上必须 true，false 仅用于排障；启用后备份走 VSS 独占槽位（同一时刻最多 1 个） |
 | `alerts.disk_free_*` | int | 是 | 磁盘水位告警与阻断阈值 |
 | `alerts.on_success` | bool | 是 | 是否发送成功汇总邮件（全局，任务内不再配置） |
 | `logging.retention_days` | int | 是 | DuckDB 日志清理周期 |
@@ -112,6 +114,7 @@ source_paths:
 exclude_patterns: ["*/node_modules", "*.log"]
 tags: ["prod", "web"]
 host: null                                  # restic --host；留空使用 app.hostname
+queue_timeout_minutes: null                 # 排队超时覆盖；null = 跟随 app.queue_timeout_minutes
 
 backup:
   mode: "incremental"                       # 默认备份模式：incremental / full
@@ -125,7 +128,7 @@ backup:
 
 # 执行计划列表：可自由添加多条，每条独立配置动作/cron/参数
 schedules:
-  - id: "4129647616"
+  - id: "393385466346635264"
     name: 每日备份
     enabled: true
     action: backup                          # backup | check | restore_test | forget
@@ -134,13 +137,13 @@ schedules:
     read_data_subset: null                  # 仅 check 使用
     prune: true                             # 仅 forget 使用
     verify_paths: []                        # 仅 restore_test 使用
-  - id: "4129647617"
+  - id: "393385466346635265"
     name: 每周校验
     enabled: true
     action: check
     cron: "0 5 * * 6"
     read_data_subset: "5%"
-  - id: "4129647618"
+  - id: "393385466346635266"
     name: 每日清理
     enabled: true
     action: forget
@@ -150,7 +153,7 @@ schedules:
 # 保留策略列表：每条策略一套规则，可绑定多个定时任务
 retention:
   rules:
-    - id: "4133841920"
+    - id: "393385466346635267"
       name: 每日保留
       enabled: true
       keep_last: 0
@@ -182,6 +185,7 @@ retention:
 | `source_paths` | list[str] | 是 | ≥1；每项必须绝对路径且当前存在；不允许重复 |
 | `tags` | list[str] | 是 | 不允许空格；`full` 由系统在全量快照时自动追加 |
 | `host` | str \| null | 否 | 覆盖 `restic --host`；不允许空白字符 |
+| `queue_timeout_minutes` | int \| null | 否 | 1~1440；任务排队超时，留空/null 跟随 `app.queue_timeout_minutes` |
 | `backup.mode` | str | 是 | `incremental` / `full`；**所有「备份」动作与「立即备份」都按它执行**，计划内不再单独选择 |
 | `backup.compression` | str | 是 | `auto` / `max` / `off` |
 | `backup.one_file_system` / `exclude_caches` / `skip_if_unchanged` | bool | 是 | 对应 restic 同名参数 |
@@ -248,6 +252,7 @@ password_file_effective = task.password_file  or  <passwords_root>/<task.id>.key
 | `alert.recipients` | 收件人列表（数组），**全局唯一来源** | 否 |
 | `system.hostname_override` | 覆盖 app.yaml 的主机名 | 否 |
 | `system.max_concurrent_tasks` | 最大并发备份数（写回 `app.yaml`，立即生效） | 否 |
+| `system.queue_timeout_minutes` | 排队超时分钟数（写回 `app.yaml`，立即生效） | 否 |
 | `storage.backup_root` | 统一备份位置读写入口，**实际写回 `app.yaml`** | 否 |
 
 `data/cache/secret.key` 首次启动自动生成，用于 Fernet 与 Flask session。**该文件丢失将导致 SMTP 口令无法解密**，需重新填写；会话失效不影响任务。
@@ -304,6 +309,7 @@ retention:
 | 迁移任务结构 | v0.4.x 的 `schedule` / `full_backup` / `verify` / `notify` 自动转换为 `schedules` + `retention.rules`，并删除旧键 |
 | 补任务缺失键 | 递归对比 `DEFAULT_TASK` 补齐 `backup.*` 等缺失键，原子写回 |
 | 数据库 | 执行 SQLite 建表/补列迁移；DuckDB 日志表按需补列 |
+| 重建主键 | `runs` / `audit_log` / `alert_outbox` 若仍是 `AUTOINCREMENT`，重建为显式主键表（数据原样保留，索引自动补回） |
 | 目录 | 确保 `data/` 下所有子目录存在 |
 
 执行时机：
@@ -315,9 +321,9 @@ retention:
 
 ---
 
-## 7. 雪花 ID（任务 ID）
+## 7. 雪花 ID（全部长期对象）
 
-`app/utils/snowflake.py` 独立实现，任务 ID 使用十进制字符串：
+`app/utils/snowflake.py` 独立实现，**所有长期数据都不使用数据库自增**，统一由它生成：
 
 | 组成 | 位数 | 说明 |
 |---|---|---|
@@ -325,6 +331,14 @@ retention:
 | worker id | 10 | 0~1023；首次启动随机生成并持久化到 `data/config/worker.id`，可用环境变量 `RB_WORKER_ID` 覆盖 |
 | 序列号 | 12 | 同一毫秒最多 4096 个 ID |
 
+| 使用位置 | 形式 | 说明 |
+|---|---|---|
+| 任务 ID | 十进制字符串 | 作为 `<task_id>.yaml` 文件名，创建后不可修改 |
+| 执行计划 `schedules[].id`、保留策略 `retention.rules[].id` | 十进制字符串 | 每个计划/策略创建时生成完整雪花 ID |
+| 运行记录 `runs.id` | 有符号 64 位整数 | 仍可在接口路径 `/api/runs/<id>` 直接使用 |
+| 审计 `audit_log.id`、告警发件箱 `alert_outbox.id` | 64 位整数 | 仅内部使用 |
+
 - 进程内加锁，时钟回拨时钳制到上次时间戳，毫秒序列耗尽时自旋到下一毫秒；
 - 多个面板实例部署在同一目录时，请为每个实例显式设置不同的 `RB_WORKER_ID`；
-- 新建任务时 ID 留空即自动生成；创建后不可修改。
+- 新建任务时 ID 留空即自动生成；创建后不可修改；
+- **升级兼容**：历史库里的 `runs` / `audit_log` / `alert_outbox` 主键会由 `sqlite._drop_autoincrement()` 重建为显式主键表，旧行（小整数 ID）原样保留，日志中的历史 `run_id` 引用继续有效；此后新行全部是雪花 ID，无需任何兼容分支。

@@ -22,6 +22,7 @@ DEFAULT_TASK = {
     "exclude_patterns": [],
     "tags": [],
     "host": None,
+    "queue_timeout_minutes": None,
     "backup": {
         "mode": "incremental",
         "compression": "auto",

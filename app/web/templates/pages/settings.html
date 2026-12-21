@@ -119,6 +119,11 @@
             <input class="input" type="number" id="sys-concurrency" min="1" max="16" value="1">
             <small class="dim">1~16，默认 1（避免多个备份同时触发 VSS 冲突）；保存后立即生效，正在执行的备份不会被中断</small>
           </label>
+          <label class="field">
+            <span>排队超时（分钟）</span>
+            <input class="input" type="number" id="sys-queue-timeout" min="1" max="1440" value="15">
+            <small class="dim">任务等待执行槽位的最长时间，默认 15 分钟；超时按 QUEUE_TIMEOUT 失败。任务可单独覆盖</small>
+          </label>
         </div>
         <button class="btn btn-primary" data-action="save-system">保存系统设置</button>
         <div class="divider"></div>

@@ -102,6 +102,11 @@
             <small class="dim">0 = 使用 restic 默认值</small>
           </label>
           <label class="field">
+            <span>排队超时（分钟）</span>
+            <input class="input" type="number" id="f-queue-timeout" min="1" max="1440" placeholder="跟随全局">
+            <small class="dim">留空使用设置页的全局排队超时；超时本次运行标记失败</small>
+          </label>
+          <label class="field">
             <span>跳过超过该大小的文件</span>
             <input class="input mono" id="f-exclude-larger" placeholder="50M">
             <small class="dim">--exclude-larger-than，留空不限制</small>

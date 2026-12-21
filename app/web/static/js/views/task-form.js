@@ -244,6 +244,7 @@ export function initTaskForm(root, params = {}) {
 
     const backup = task.backup || {};
     $("#f-host", root).value = task.host || "";
+    $("#f-queue-timeout", root).value = task.queue_timeout_minutes ?? "";
     $("#f-backup-mode", root).value = backup.mode || "incremental";
     $("#f-compression", root).value = backup.compression || "auto";
     $("#f-read-concurrency", root).value = backup.read_concurrency ?? 0;
@@ -314,6 +315,9 @@ export function initTaskForm(root, params = {}) {
       exclude_patterns: lines($("#f-excludes", root).value),
       tags: commas($("#f-tags", root).value),
       host: $("#f-host", root).value.trim() || null,
+      queue_timeout_minutes: $("#f-queue-timeout", root).value.trim()
+        ? Number($("#f-queue-timeout", root).value)
+        : null,
       backup: {
         mode: $("#f-backup-mode", root).value,
         compression: $("#f-compression", root).value,

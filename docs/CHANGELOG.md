@@ -12,6 +12,21 @@
 
 ---
 
+## [0.7.0] - 2026-12-21
+
+### Changed
+- **ID 全面改为雪花算法**：`runs` / `audit_log` / `alert_outbox` 主键去掉 `AUTOINCREMENT`，改由 `snowflake.next_id()` 显式生成；执行计划与保留策略的 ID 由「截断 10 位」改为完整雪花 ID。
+  - 旧库升级时 `sqlite._drop_autoincrement()` 自动重建主键表，历史行（旧小整数 ID）原样保留，日志里的历史 `run_id` 引用不断；
+  - 代码中不再有「自增 / 雪花」双分支，所有新数据只有雪花 ID 一种来源。
+- **VSS 绝不多线程**：新增固定上限为 1 的 `vss_gate`。带 `--use-fs-snapshot` 的备份先取 VSS 独占槽位，再取通用并发槽位；非 VSS 操作只受 `max_concurrent_tasks` 限制。
+
+### Added
+- **排队超时可配置**：`app.queue_timeout_minutes`（默认 15 分钟，1~1440），任务级 `queue_timeout_minutes` 可单独覆盖；等待超过上限时运行标记为失败 `QUEUE_TIMEOUT` 并写日志/告警。设置页「系统 → 排队超时」与 `settings set system.queue_timeout_minutes` 均可修改。
+- 任务表单新增「排队超时（分钟）」；任务详情展示排队超时来源（任务自定义 / 跟随全局）。
+- `status` 命令新增「VSS 槽位」与「排队超时」显示。
+
+---
+
 ## [0.6.4] - 2026-12-21
 
 ### Changed

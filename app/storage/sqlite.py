@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from contextlib import contextmanager
 
@@ -20,7 +21,7 @@ CREATE TABLE IF NOT EXISTS tasks_index (
 );
 
 CREATE TABLE IF NOT EXISTS runs (
-    id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+    id                    INTEGER PRIMARY KEY,
     task_id               TEXT NOT NULL,
     kind                  TEXT NOT NULL,
     status                TEXT NOT NULL,
@@ -64,7 +65,7 @@ CREATE TABLE IF NOT EXISTS settings (
 );
 
 CREATE TABLE IF NOT EXISTS alert_outbox (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    id         INTEGER PRIMARY KEY,
     level      TEXT NOT NULL,
     task_id    TEXT,
     run_id     INTEGER,
@@ -80,7 +81,7 @@ CREATE TABLE IF NOT EXISTS alert_outbox (
 CREATE INDEX IF NOT EXISTS idx_alert_status ON alert_outbox(status, created_at);
 
 CREATE TABLE IF NOT EXISTS audit_log (
-    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    id         INTEGER PRIMARY KEY,
     actor      TEXT,
     action     TEXT NOT NULL,
     target     TEXT,
@@ -138,3 +139,43 @@ def _migrate(conn: sqlite3.Connection) -> None:
         for name, ddl in columns.items():
             if name not in existing:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+
+    rebuilt = False
+    for table in ("runs", "alert_outbox", "audit_log"):
+        rebuilt = _drop_autoincrement(conn, table) or rebuilt
+    if rebuilt:
+        # 重建表会连带删除索引，按最新结构补齐
+        conn.executescript(SCHEMA)
+
+
+def _drop_autoincrement(conn: sqlite3.Connection, table: str) -> bool:
+    """把历史自增主键表重建为显式主键表（ID 由雪花算法赋值）。
+
+    只改主键生成方式，原有行原样保留（旧的小整数 ID 继续有效），
+    因此日志、运行记录、审计之间的历史引用不会断。
+    """
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)
+    ).fetchone()
+    if row is None or "AUTOINCREMENT" not in (row["sql"] or "").upper():
+        return False
+
+    columns = [item["name"] for item in conn.execute(f"PRAGMA table_info({table})")]
+    if not columns:
+        return False
+    temp = f"{table}__snowflake"
+    ddl = re.sub(r"\bAUTOINCREMENT\b", "", row["sql"], flags=re.IGNORECASE)
+    ddl = re.sub(
+        rf"^(\s*CREATE TABLE\s+(IF NOT EXISTS\s+)?)['\"`]?{table}['\"`]?",
+        rf"\1{temp}",
+        ddl,
+        count=1,
+        flags=re.IGNORECASE,
+    )
+    column_list = ", ".join(columns)
+    conn.execute(f"DROP TABLE IF EXISTS {temp}")
+    conn.execute(ddl)
+    conn.execute(f"INSERT INTO {temp} ({column_list}) SELECT {column_list} FROM {table}")
+    conn.execute(f"DROP TABLE {table}")
+    conn.execute(f"ALTER TABLE {temp} RENAME TO {table}")
+    return True

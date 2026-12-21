@@ -240,6 +240,7 @@ python cli.py serve shell           :: 面板 + 控制台同进程（MCSM 推荐
 | `alerts.recipients` | 逗号分隔的邮箱 |
 | `system.hostname` | 快照主机标识 |
 | `system.max_concurrent_tasks` | 1~16，最大并发备份数，保存后立即生效 |
+| `system.queue_timeout_minutes` | 1~1440，排队超时分钟数，保存后立即生效（任务可单独覆盖） |
 | `storage.backup_root` | 绝对路径；需配合 `--apply-mode new_only\|follow`，`--dry-run` 可预演 |
 
 ## 3. 典型用法

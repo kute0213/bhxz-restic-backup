@@ -100,6 +100,11 @@ def next_id() -> int:
     return generator().next_id()
 
 
+def next_str() -> str:
+    """通用雪花 ID（十进制字符串）：运行记录、审计、告警、计划等长期对象统一使用。"""
+    return generator().next_str()
+
+
 def next_task_id() -> str:
     """任务 ID：十进制雪花 ID，保证唯一且在文件系统中可直接作为文件名。"""
     return generator().next_str()

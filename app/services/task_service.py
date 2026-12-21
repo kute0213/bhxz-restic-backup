@@ -267,6 +267,13 @@ class TaskService:
             if re.search(r"\s", host):
                 raise TaskError("主机标识不能包含空白字符", "host")
 
+        queue_timeout_raw = raw.get("queue_timeout_minutes")
+        queue_timeout = (
+            None
+            if queue_timeout_raw in (None, "")
+            else _as_int(queue_timeout_raw, "queue_timeout_minutes", 1, 1440)
+        )
+
         backup_raw = raw.get("backup") or {}
         mode = str(backup_raw.get("mode") or "incremental").strip().lower()
         if mode not in BACKUP_MODES:
@@ -334,6 +341,8 @@ class TaskService:
             "name": name,
             "description": description,
             "enabled": enabled,
+            "host": host,
+            "queue_timeout_minutes": queue_timeout,
             "repository": repository,
             "repository_effective": repository_effective,
             "repository_mode": "custom" if repository else "default",
@@ -342,7 +351,6 @@ class TaskService:
             "source_paths": sources,
             "exclude_patterns": excludes,
             "tags": tags,
-            "host": host,
             "backup": backup,
             "schedules": schedules,
             "retention": retention,
@@ -374,7 +382,7 @@ class TaskService:
 
             plan_id = str(item.get("id") or "").strip()
             if not PLAN_ID_PATTERN.match(plan_id) or plan_id in used:
-                plan_id = self.next_task_id()[-10:]
+                plan_id = snowflake.next_str()
             used.add(plan_id)
 
             subset = str(item.get("read_data_subset") or "").strip() or None
@@ -445,7 +453,7 @@ class TaskService:
 
             rule_id = str(item.get("id") or "").strip()
             if not PLAN_ID_PATTERN.match(rule_id) or rule_id in used:
-                rule_id = self.next_task_id()[-10:]
+                rule_id = snowflake.next_str()
             used.add(rule_id)
 
             rules.append(
@@ -605,6 +613,7 @@ def _to_file_dict(task: dict) -> dict:
         "exclude_patterns": list(task["exclude_patterns"]),
         "tags": list(task["tags"]),
         "host": task.get("host"),
+        "queue_timeout_minutes": task.get("queue_timeout_minutes"),
         "backup": dict(task.get("backup") or {}),
         "schedules": [dict(item) for item in task.get("schedules") or []],
         "retention": {"rules": [dict(item) for item in (task.get("retention") or {}).get("rules") or []]},

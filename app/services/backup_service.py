@@ -62,11 +62,42 @@ class BackupService:
         log = self.services.log_store
         started = time.time()
         gate_held = False
+        vss_held = False
         task = None
         try:
             task = self.services.task_service.get(task_id)
             ctx = self.services.restic_context(task)
             with TaskLock(task_id):
+                queue_timeout = self.queue_timeout_seconds(task)
+                vss = ctx.windows_snapshot_enabled()
+                log.info(
+                    "backup",
+                    "backup.queued",
+                    f"进入排队：{task_id}（排队超时 {queue_timeout // 60} 分钟，"
+                    f"{'VSS 独占' if vss else '普通'}槽位）",
+                    task_id=task_id,
+                    run_id=run_id,
+                )
+
+                # 排队取槽位：VSS 备份先拿独占槽位（固定 1），再拿通用并发槽位；
+                # 两者共用同一个排队超时，超时按 QUEUE_TIMEOUT 失败。
+                deadline = time.time() + queue_timeout
+                if vss:
+                    if not self.services.vss_gate.acquire(timeout=queue_timeout):
+                        raise ResticError(
+                            "QUEUE_TIMEOUT",
+                            f"排队超过 {queue_timeout // 60} 分钟：VSS 快照槽位被占用"
+                            "（同一时刻只允许一个 VSS 备份）",
+                        )
+                    vss_held = True
+                remaining = max(1.0, deadline - time.time())
+                if not self.services.gate.acquire(timeout=remaining):
+                    raise ResticError(
+                        "QUEUE_TIMEOUT",
+                        f"排队超过 {queue_timeout // 60} 分钟未获得执行槽位，请降低并发或错开备份时间",
+                    )
+                gate_held = True
+
                 dao.update_run(run_id, status="running", started_at=now_iso())
                 self.services.progress[run_id] = {
                     "phase": "starting",
@@ -75,19 +106,16 @@ class BackupService:
                     "bytes_done": 0,
                     "total_files": 0,
                     "total_bytes": 0,
+                    "vss": vss,
                 }
                 log.info(
                     "backup",
                     "backup.start",
-                    f"开始备份：{task_id} → {ctx.repository}",
+                    f"开始备份：{task_id} → {ctx.repository}" + ("（VSS 独占执行）" if vss else ""),
                     task_id=task_id,
                     run_id=run_id,
-                    extra={"trigger": "full" if full else "backup", "sources": task["source_paths"]},
+                    extra={"trigger": "full" if full else "backup", "sources": task["source_paths"], "vss": vss},
                 )
-
-                if not self.services.gate.acquire(timeout=900):
-                    raise ResticError("BUSY", "等待并发槽位超时，请降低并发或错开备份时间")
-                gate_held = True
 
                 self._check_disk_space(ctx, task)
                 if not repository.repo_exists(ctx):
@@ -206,9 +234,22 @@ class BackupService:
         finally:
             if gate_held:
                 self.services.gate.release()
+            if vss_held:
+                self.services.vss_gate.release()
             self.services.cancel_events.pop(run_id, None)
 
     # ------------------------------------------------------------ 辅助
+
+    def queue_timeout_seconds(self, task: dict) -> int:
+        """排队超时：任务级 queue_timeout_minutes 优先，否则取全局设置。"""
+        raw = task.get("queue_timeout_minutes")
+        if raw in (None, ""):
+            raw = self.services.app_config.get("app", {}).get("queue_timeout_minutes", 15)
+        try:
+            minutes = int(float(raw))
+        except (TypeError, ValueError):
+            minutes = 15
+        return max(1, min(1440, minutes)) * 60
 
     def _check_disk_space(self, ctx, task: dict) -> None:
         probe = ctx.repository

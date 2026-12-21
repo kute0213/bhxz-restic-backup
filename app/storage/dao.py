@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from app.storage.sqlite import db
+from app.utils import snowflake
 from app.utils.timeutil import now_iso
 
 RUN_FIELDS = {
@@ -74,12 +75,14 @@ def list_task_index() -> list[dict]:
 
 
 def create_run(task_id: str, kind: str, trigger: str) -> int:
+    """新建运行记录：ID 由雪花算法生成（长期数据不使用数据库自增序列）。"""
+    run_id = snowflake.next_id()
     with db() as conn:
-        cursor = conn.execute(
-            "INSERT INTO runs (task_id, kind, status, trigger, started_at) VALUES (?, ?, 'queued', ?, ?)",
-            (task_id, kind, trigger, now_iso()),
+        conn.execute(
+            "INSERT INTO runs (id, task_id, kind, status, trigger, started_at) VALUES (?, ?, ?, 'queued', ?, ?)",
+            (run_id, task_id, kind, trigger, now_iso()),
         )
-        return int(cursor.lastrowid)
+    return run_id
 
 
 def update_run(run_id: int, **fields: Any) -> None:
@@ -254,13 +257,14 @@ def enqueue_alert(
     body: str,
     recipients: list[str],
 ) -> int:
+    alert_id = snowflake.next_id()
     with db() as conn:
-        cursor = conn.execute(
-            """INSERT INTO alert_outbox (level, task_id, run_id, subject, body, recipients, status, created_at)
-               VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)""",
-            (level, task_id, run_id, subject, body, ",".join(recipients), now_iso()),
+        conn.execute(
+            """INSERT INTO alert_outbox (id, level, task_id, run_id, subject, body, recipients, status, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)""",
+            (alert_id, level, task_id, run_id, subject, body, ",".join(recipients), now_iso()),
         )
-        return int(cursor.lastrowid)
+    return alert_id
 
 
 def recent_alert(task_id: str | None, level: str, minutes: int) -> dict | None:
@@ -312,8 +316,9 @@ def add_audit(
 ) -> None:
     with db() as conn:
         conn.execute(
-            "INSERT INTO audit_log (actor, action, target, detail, ip, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO audit_log (id, actor, action, target, detail, ip, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
             (
+                snowflake.next_id(),
                 actor,
                 action,
                 target,

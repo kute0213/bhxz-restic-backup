@@ -95,6 +95,7 @@
   "source_paths": ["D:/inetpub/wwwroot"],
   "exclude_patterns": ["*/node_modules"],
   "tags": ["prod"],
+  "queue_timeout_minutes": 15,
   "backup": { "mode": "incremental", "compression": "auto" },
   "schedules": [
     { "name": "每日备份", "action": "backup", "cron": "0 3,15 * * *", "timezone": "Asia/Shanghai" },
@@ -128,6 +129,8 @@
     "repository": null,
     "repository_effective": "D:/backup/393039196553322496",
     "repository_mode": "default",
+    "queue_timeout_minutes": null,
+    "queue_timeout_effective": 15,
     "password_file": null,
     "password_file_effective": "data/passwords/393039196553322496.key",
     "repo_exists": false,
@@ -169,7 +172,7 @@
 
 ```json
 {
-  "id": 128,
+  "id": 393385908915941376,
   "task_id": "prod-web",
   "kind": "backup",
   "status": "success",
@@ -250,11 +253,13 @@
 {
   "smtp": {"host": "smtp.exmail.qq.com", "port": 465, "security": "ssl", "username": "backup@example.com", "password": "******", "from_addr": "backup@example.com", "from_name": "备份系统"},
   "alerts": {"enabled": true, "recipients": ["ops@example.com"], "min_level": "error", "on_success": false, "cooldown_minutes": 30},
-  "system": {"hostname": "SRV-BACKUP-01", "max_concurrent_tasks": 4}
+  "system": {"hostname": "SRV-BACKUP-01", "max_concurrent_tasks": 4, "queue_timeout_minutes": 15}
 }
 ```
 
 `system.max_concurrent_tasks` 取值 1~16，保存后立即调整并发闸门与线程池，正在执行的备份不受影响（非法值返回 422）。
+`system.queue_timeout_minutes` 取值 1~1440（分钟），保存后立即生效；任务级 `queue_timeout_minutes` 可单独覆盖，超时的运行标记为 `failed` 且 `error_code=QUEUE_TIMEOUT`。
+带 `--use-fs-snapshot` 的备份始终独占 VSS 槽位，即使 `max_concurrent_tasks` 大于 1 也不会并行执行多个 VSS 快照。
 
 修改统一备份位置：
 

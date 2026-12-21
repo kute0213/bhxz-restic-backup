@@ -138,7 +138,7 @@
 
 ### 4.1 备份生命周期（`backup_service.run`）
 
-1. 取任务级互斥锁；全局并发闸门未满才继续，否则排队（状态 `queued`）。
+1. 取任务级互斥锁；VSS 备份先取「VSS 独占槽位（上限 1）」再取全局并发闸门，未拿到则排队（状态 `queued`）；排队超过 `queue_timeout_minutes` 以 `QUEUE_TIMEOUT` 失败。
 2. 解析路径：`repository` 为空取 `<backup_root>/<task_id>`，`password_file` 为空取 `<passwords_root>/<task_id>.key`，得到 `repository_effective` / `password_file_effective`。
 3. 校验任务配置：源路径存在且为绝对路径、仓库不与源重叠、密码文件可写、时间合法、磁盘水位达标。
 4. 仓库探测：`restic -r <repo_effective> --password-file <pf_effective> cat config`；

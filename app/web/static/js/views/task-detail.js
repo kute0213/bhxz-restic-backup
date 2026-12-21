@@ -93,6 +93,12 @@ export function initTaskDetail(root, params = {}) {
           (task.host ? '<span class="dim">（任务自定义）</span>' : '<span class="dim">（系统默认）</span>')
       )}
       ${infoItem("备份参数", escapeHtml(backupText(task.backup || {})))}
+      ${infoItem(
+        "排队超时",
+        task.queue_timeout_minutes
+          ? `<span class="mono">${task.queue_timeout_minutes} 分钟</span><span class="dim">（任务自定义）</span>`
+          : `<span class="mono">${task.queue_timeout_effective ?? 15} 分钟</span><span class="dim">（跟随全局）</span>`
+      )}
       ${infoItem("执行计划", `${plans.length} 个（启用 ${enabledPlans} 个）`)}
       ${infoItem("保留策略", `${rules.length} 条`)}
       ${infoItem("下次执行", `<span class="mono">${escapeHtml(nextLines)}</span>`)}

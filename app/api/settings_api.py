@@ -34,6 +34,7 @@ def get_settings():
                 "timezone": svc.app_config["app"].get("timezone"),
                 "base_url": dao.get_setting("system.base_url") or "",
                 "max_concurrent_tasks": svc.app_config["app"].get("max_concurrent_tasks"),
+                "queue_timeout_minutes": svc.app_config["app"].get("queue_timeout_minutes"),
                 "task_timeout_minutes": svc.app_config["app"].get("task_timeout_minutes"),
             },
             "admin": {
@@ -98,6 +99,21 @@ def update_settings():
                 )
             config = config_store.load_app_config()
             config.setdefault("app", {})["max_concurrent_tasks"] = concurrency
+            config_store.save_app_config(config)
+            svc.reload_all(force=True)
+        if "queue_timeout_minutes" in system:
+            try:
+                timeout = int(system["queue_timeout_minutes"])
+            except (TypeError, ValueError):
+                raise ApiError(
+                    "VALIDATION_FAILED", "排队超时必须是整数分钟", 422, "system.queue_timeout_minutes"
+                ) from None
+            if timeout < 1 or timeout > 1440:
+                raise ApiError(
+                    "VALIDATION_FAILED", "排队超时必须在 1~1440 分钟之间", 422, "system.queue_timeout_minutes"
+                )
+            config = config_store.load_app_config()
+            config.setdefault("app", {})["queue_timeout_minutes"] = timeout
             config_store.save_app_config(config)
             svc.reload_all(force=True)
 

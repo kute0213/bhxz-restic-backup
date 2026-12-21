@@ -44,6 +44,7 @@ export function initSettings(root) {
       setValue("#sys-hostname", system.hostname);
       setValue("#sys-base-url", system.base_url || `http://${location.host}`);
       setValue("#sys-concurrency", system.max_concurrent_tasks ?? 1);
+      setValue("#sys-queue-timeout", system.queue_timeout_minutes ?? 15);
       $("#admin-updated", root).textContent = data.admin?.password_updated_at
         ? `上次修改：${fmtTime(data.admin.password_updated_at)}`
         : "尚未修改过初始密码";
@@ -181,6 +182,7 @@ export function initSettings(root) {
           hostname: $("#sys-hostname", root).value.trim(),
           base_url: $("#sys-base-url", root).value.trim(),
           max_concurrent_tasks: Number($("#sys-concurrency", root).value || 1),
+          queue_timeout_minutes: Number($("#sys-queue-timeout", root).value || 15),
         },
       });
       toast("系统设置已保存");

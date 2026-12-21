@@ -31,6 +31,8 @@ def cmd_status(ctx, _argv: list[str]) -> None:
         "scheduled_jobs": state.get("job_count"),
         "concurrency": ctx.services.gate.limit,
         "concurrency_in_use": ctx.services.gate.in_use,
+        "vss_in_use": ctx.services.vss_gate.in_use,
+        "queue_timeout_minutes": ctx.services.app_config["app"].get("queue_timeout_minutes"),
         "restic": _restic_version(ctx),
         "is_admin": bool(ctx.services.environment.get("is_admin")),
         "backup_root": storage.get("backup_root"),
@@ -48,6 +50,8 @@ def cmd_status(ctx, _argv: list[str]) -> None:
             "调度器": "运行中" if payload["running"] else "未启动",
             "已注册计划": state.get("job_count"),
             "并发备份": f"{payload['concurrency_in_use']}/{payload['concurrency']}",
+            "VSS 槽位": f"{payload['vss_in_use']}/1（独占）",
+            "排队超时": f"{payload['queue_timeout_minutes']} 分钟",
             "restic": payload["restic"],
             "管理员权限": "是" if payload["is_admin"] else "否",
             "统一备份位置": f"{payload['backup_root']}（剩余 {fmt_bytes(payload['backup_root_free'])}）",
@@ -184,6 +188,7 @@ SETTING_KEYS = {
     "alerts.recipients": "收件人（逗号分隔）",
     "system.hostname": "快照主机标识",
     "system.max_concurrent_tasks": "最大并发备份数（1~16，立即生效）",
+    "system.queue_timeout_minutes": "排队超时分钟数（1~1440，立即生效）",
     "storage.backup_root": "统一备份位置（需配合 --apply-mode）",
 }
 
@@ -253,6 +258,15 @@ def cmd_settings_set(ctx, argv: list[str]) -> None:
         config_store.save_app_config(config)
         ctx.services.reload_all(force=True)
         ctx.out.ok(f"最大并发备份数已调整为 {value}（立即生效，正在执行的备份不受影响）")
+        return
+
+    if key == "system.queue_timeout_minutes":
+        if not value.isdigit() or not 1 <= int(value) <= 1440:
+            raise CliError("排队超时必须是 1~1440 的整数分钟")
+        config.setdefault("app", {})["queue_timeout_minutes"] = int(value)
+        config_store.save_app_config(config)
+        ctx.services.reload_all(force=True)
+        ctx.out.ok(f"排队超时已调整为 {value} 分钟（任务未单独设置时生效）")
         return
 
     section, field = key.split(".", 1)

@@ -32,6 +32,8 @@ def task_dict(task: dict, services, with_next: bool = True) -> dict:
         "tags": task["tags"],
         "host": task.get("host"),
         "host_effective": services.restic_context(task).host,
+        "queue_timeout_minutes": task.get("queue_timeout_minutes"),
+        "queue_timeout_effective": services.backup_service.queue_timeout_seconds(task) // 60,
         "backup": task.get("backup") or {},
         "schedules": task.get("schedules") or [],
         "retention": task.get("retention") or {"rules": []},

@@ -54,8 +54,10 @@
 ## 3. 进程与线程模型
 
 - 单进程：`python cli.py serve` 启动 Flask，并在**同一主进程**内启动 APScheduler（`BackgroundScheduler`）。
-- 线程池 `ThreadPoolExecutor(max_workers=app.max_concurrent_tasks)` 执行 restic 调用，默认 1（避免多个备份同时触发 VSS 冲突），设置页可调 1~16 并立即生效。
+- 线程池 `ThreadPoolExecutor(max_workers=app.max_concurrent_tasks)` 执行 restic 调用，默认 1，设置页可调 1~16 并立即生效。
+- **两级槽位**：`services.vss_gate`（固定上限 1）与 `services.gate`（`max_concurrent_tasks`）。备份线程先按是否启用 `--use-fs-snapshot` 取 VSS 独占槽位，再取通用槽位；两者共用一个排队超时（任务级 `queue_timeout_minutes` 优先，否则取 `app.queue_timeout_minutes`，默认 15 分钟），超时按 `QUEUE_TIMEOUT` 失败。**VSS 快照因此永远串行，非 VSS 操作才受并发配置限制。**
 - 每个任务持有 `TaskLock`（内存 `threading.Lock` + `data/temp/locks/<task_id>.lock` 文件锁），防止重复调度与手动触发叠加。
+- **ID 策略**：任务、执行计划、保留策略、运行记录、审计与告警发件箱的 ID 全部由 `app/utils/snowflake.py` 生成，数据库不再使用 `AUTOINCREMENT`；旧库由 `sqlite._drop_autoincrement()` 重建主键表，历史行原样保留。
 - 日志统一由 `app/observability` 处理：单例 `LoggingManager` 持有一个有界队列（默认 20000 条）与**唯一写线程**，批量分发到 Console / File / DuckDB 三个落点，DuckDB 因此保持单写者。
 - 调度器与 Web 共享 service 实例，状态通过 SQLite 持久化，重启后依据 `runs` 表恢复展示，依据 cron 重建任务。
 

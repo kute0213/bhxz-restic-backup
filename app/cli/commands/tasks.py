@@ -61,10 +61,12 @@ def cmd_show(ctx, argv: list[str]) -> None:
 
     repo_exists = repository.repo_exists(ctx.services.restic_context(task))
     host_effective = task.get("host") or ctx.services.app_config["app"].get("hostname") or "backup-host"
+    queue_timeout = ctx.services.backup_service.queue_timeout_seconds(task) // 60
     if ctx.out.json_mode:
         payload = dict(task)
         payload["repo_exists"] = repo_exists
         payload["host_effective"] = host_effective
+        payload["queue_timeout_effective"] = queue_timeout
         ctx.out.emit(payload)
         return
     ctx.out.kv(
@@ -80,6 +82,7 @@ def cmd_show(ctx, argv: list[str]) -> None:
             "备份模式": (task.get("backup") or {}).get("mode", "incremental"),
             "压缩": (task.get("backup") or {}).get("compression"),
             "主机": host_effective,
+            "排队超时": f"{queue_timeout} 分钟" + ("" if task.get("queue_timeout_minutes") else "（跟随全局）"),
             "标签": ", ".join(task.get("tags") or []) or "-",
             "源目录": "\n            ".join(task.get("source_paths") or []),
         },
