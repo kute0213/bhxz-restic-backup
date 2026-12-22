@@ -12,6 +12,18 @@
 
 ---
 
+## [0.9.2] - 2026-12-23
+
+### Changed
+- **移除所有「输入实例 / 任务 ID」二次验证**：删除任务、恢复、unlock、删除仓库不再要求手动输入任务 ID 或请求体带 `confirm_task_id`，改为前端弹窗一次点击确认。
+- 危险操作的安全保障保留在服务端：登录鉴权、参数校验、删除仓库的路径越界检查（必须位于统一备份根目录下，或为自定义仓库模式）、审计留痕。
+
+### Removed
+- 前端 `confirmDialog` 的 `requireText` 机制与恢复页的「二次确认：输入任务 ID」表单块。
+- 后端 `DELETE /api/tasks/<id>`、`POST /api/tasks/<id>/repo/unlock`、`DELETE /api/tasks/<id>/repo`、`POST /api/tasks/<id>/restore` 的 `confirm_task_id` / `?confirm=` 校验。
+
+---
+
 ## [0.9.1] - 2026-12-23
 
 ### Fixed

@@ -153,7 +153,7 @@ Compare-Object (Import-Csv D:\verify\hash-before.csv) (Import-Csv D:\verify\hash
 ## 阶段 6：恢复验证
 
 1. 面板「恢复演练」：应自动恢复到 `data/temp/verify-<uuid>`，校验关键文件后清理。
-2. 面板「恢复」：选择最新快照，目标目录填 `D:/verify/restore-target`，输入任务名确认。
+2. 面板「恢复」：选择最新快照，目标目录填 `D:/verify/restore-target`，点击确认。
 3. 比对恢复结果：
 
 ```powershell

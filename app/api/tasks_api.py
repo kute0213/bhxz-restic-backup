@@ -85,8 +85,6 @@ def toggle_task(task_id: str):
 @bp.delete("/<task_id>")
 @login_required
 def delete_task(task_id: str):
-    if request.args.get("confirm") != task_id:
-        raise ApiError("FORBIDDEN", "删除任务需要 confirm 参数与任务 id 一致", 403)
     services().task_service.delete(task_id)
     audit("task.delete", task_id)
     return ok({"deleted": task_id})
@@ -144,8 +142,6 @@ def init_repo(task_id: str):
 @bp.post("/<task_id>/repo/unlock")
 @login_required
 def unlock_repo(task_id: str):
-    if (body().get("confirm_task_id") or request.args.get("confirm")) != task_id:
-        raise ApiError("FORBIDDEN", "解锁仓库需要二次确认任务 id", 403)
     svc = services()
     task = svc.task_service.get(task_id)
     ctx = svc.restic_context(task)
@@ -163,9 +159,6 @@ def unlock_repo(task_id: str):
 def delete_repo(task_id: str):
     import shutil
 
-    data = body()
-    if data.get("confirm_task_id") != task_id:
-        raise ApiError("FORBIDDEN", "删除仓库需要 confirm_task_id 与任务 id 一致", 403)
     svc = services()
     task = svc.task_service.get(task_id)
     target = task["repository_effective"]

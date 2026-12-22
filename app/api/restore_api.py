@@ -15,8 +15,6 @@ bp = Blueprint("restore_api", __name__, url_prefix="/api/tasks")
 @login_required
 def restore(task_id: str):
     data = body()
-    if data.get("confirm_task_id") != task_id:
-        raise ApiError("FORBIDDEN", "恢复需要 confirm_task_id 与任务 id 一致", 403)
     snapshot_id = str(data.get("snapshot_id") or "").strip()
     if not snapshot_id:
         raise ApiError("BAD_REQUEST", "必须指定 snapshot_id（可用 latest）", 400, "snapshot_id")

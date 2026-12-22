@@ -75,14 +75,14 @@
 | POST | `/api/tasks` | 新建任务（创建 YAML + 自动生成密码文件 + 索引） |
 | PUT | `/api/tasks/<id>` | 全量更新（校验通过后原子写回，id 不可改） |
 | PATCH | `/api/tasks/<id>/enabled` | body `{enabled: bool}` |
-| DELETE | `/api/tasks/<id>` | 删除任务配置（保留仓库，需 `?confirm=<id>`） |
+| DELETE | `/api/tasks/<id>` | 删除任务配置（保留仓库） |
 | POST | `/api/tasks/<id>/backup` | 立即备份，按任务 `backup.mode` 决定增量/全量，返回 `{run_id}` |
 | POST | `/api/tasks/<id>/full-backup` | 强制立即打全量基线（忽略 `backup.mode`），返回 `{run_id}` |
 | POST | `/api/tasks/<id>/forget` | 立即执行保留策略，返回 `{run_id}` |
 | POST | `/api/tasks/validate` | 仅校验配置并返回解析后的实际仓库/密码路径，不写盘 |
 | POST | `/api/tasks/<id>/repo/init` | 手动初始化仓库 |
-| POST | `/api/tasks/<id>/repo/unlock` | 清除仓库锁（危险，需 `confirm=<id>`） |
-| DELETE | `/api/tasks/<id>/repo` | 删除整个本地仓库（需 `confirm=<id>` + 二次密码） |
+| POST | `/api/tasks/<id>/repo/unlock` | 清除仓库锁（危险操作，登录后前端点击确认即可） |
+| DELETE | `/api/tasks/<id>/repo` | 删除整个本地仓库（危险操作，登录后前端点击确认即可，删除前做路径越界校验） |
 
 新建任务请求体（`id` 可省略，省略时由雪花算法生成；`repository` / `password_file` 可省略，省略即使用默认子目录）：
 
@@ -270,7 +270,6 @@
   "include_paths": [],
   "overwrite": "always",
   "strip_components": true,
-  "confirm_task_id": "prod-web",
   "cleanup_after": false
 }
 ```
@@ -278,7 +277,6 @@
 约束：
 - `target_dir` 省略 → 服务端生成 `data/temp/restore-<uuid>` 并返回。
 - `target_dir` 为盘符根、与源目录重叠、位于仓库内 → `422`。
-- `confirm_task_id` 必须与任务 `id` 完全一致，否则 `403`。
 - `overwrite` 仅允许 `always | never`；`never` 时目标已有内容直接拒绝。
 - `strip_components` 默认 `true`：先恢复到 `data/temp/restore-stage-*`，再按快照 `paths` 剥离 `C:/Users/...` 等前缀合并进 `target_dir`；传 `false` 保留 restic 原始目录结构。
 

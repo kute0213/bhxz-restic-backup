@@ -80,22 +80,14 @@ export function initRestore(root) {
   }
 
   taskSelect.addEventListener("change", () => {
-    const confirm = $("#restore-confirm", root);
-    confirm.placeholder = taskSelect.value;
-    confirm.value = "";
     loadSnapshots();
   });
 
   root.querySelector('[data-action="restore"]').addEventListener("click", async () => {
     clearAlerts(alerts);
     const taskId = taskSelect.value;
-    const confirm = $("#restore-confirm", root).value.trim();
     if (!taskId) {
       alertInto(alerts, "error", "请选择任务");
-      return;
-    }
-    if (confirm !== taskId) {
-      alertInto(alerts, "error", `二次确认失败：请准确输入任务 ID ${taskId}`);
       return;
     }
     const include = $("#restore-include", root).value
@@ -109,7 +101,6 @@ export function initRestore(root) {
       overwrite: $("#restore-overwrite", root).value,
       cleanup_after: $("#restore-cleanup", root).value === "true",
       strip_components: $("#restore-flatten", root).value === "true",
-      confirm_task_id: taskId,
     };
     try {
       const result = await api.post(`/api/tasks/${encodeURIComponent(taskId)}/restore`, payload);
@@ -130,7 +121,6 @@ export function initRestore(root) {
       const presetTask = params.get("task");
       if (presetTask && tasks.some((task) => task.id === presetTask)) taskSelect.value = presetTask;
       await loadSnapshots(params.get("snapshot") || "");
-      $("#restore-confirm", root).placeholder = taskSelect.value;
     } catch (error) {
       alertInto(alerts, "error", error.message);
     }

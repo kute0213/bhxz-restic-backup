@@ -41,7 +41,7 @@
 - 会话：Flask session（`secret_key` 来自 `data/cache/secret.key`），Cookie `HttpOnly`、`SameSite=Lax`、`Secure`（启用 HTTPS 时），空闲 8 小时过期。
 - 登录限流：同 IP 5 次失败锁定 5 分钟；锁定事件写 `audit_log` 与 DuckDB。
 - 无账号体系：不存在注册、多用户、权限角色、找回密码。忘记密码通过服务器本地执行 `python cli.py reset-password` 重置。
-- 危险操作二次确认：删除任务、删除仓库、unlock、恢复到指定目录，均要求请求体带 `confirm_task_id`，不匹配返回 403。
+- 危险操作确认：删除任务、删除仓库、unlock、恢复到指定目录，由前端弹窗做一次点击确认；后端只做登录鉴权、参数校验、路径越界检查（仓库路径必须位于统一备份根目录下，或为自定义模式）与审计留痕，不再要求用户手动输入任务 ID。
 
 ---
 

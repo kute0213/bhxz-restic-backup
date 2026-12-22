@@ -98,11 +98,10 @@ export function initTasks(root) {
         const confirmed = await confirmDialog({
           title: "删除任务",
           message: `仅删除配置文件与调度，仓库数据会保留。确认删除 ${id}？`,
-          requireText: id,
           confirmLabel: "删除任务",
         });
         if (!confirmed) return;
-        await api.del(`/api/tasks/${encodeURIComponent(id)}?confirm=${encodeURIComponent(id)}`);
+        await api.del(`/api/tasks/${encodeURIComponent(id)}`);
         toast("任务已删除");
         await load(root);
       }
