@@ -167,7 +167,16 @@ class BackupService:
                 summary = parsed.summary
                 # 先刷新快照缓存再标记成功，避免面板读到“成功但快照列表为空”
                 if summary.snapshot_id:
-                    self._refresh_snapshots(task_id, ctx)
+                    try:
+                        self.refresh_snapshots(task_id, ctx)
+                    except Exception as exc:  # noqa: BLE001 - 快照缓存失败不影响备份
+                        log.warn(
+                            "backup",
+                            "snapshot.refresh_failed",
+                            f"刷新快照缓存失败：{exc}",
+                            task_id=task_id,
+                            run_id=run_id,
+                        )
                 dao.update_run(
                     run_id,
                     status=status,
@@ -285,27 +294,35 @@ class BackupService:
             )
             self.services.alert_service.disk_warning(task, percent)
 
-    def _refresh_snapshots(self, task_id: str, ctx) -> None:
-        try:
-            snapshots = repository.snapshots(ctx)
-            dao.replace_snapshots(
-                task_id,
-                [
-                    {
-                        "id": item.get("id"),
-                        "short_id": item.get("short_id"),
-                        "time": item.get("time"),
-                        "hostname": item.get("hostname"),
-                        "tags": item.get("tags") or [],
-                        "paths": item.get("paths") or [],
-                    }
-                    for item in snapshots
-                ],
-            )
-        except Exception as exc:  # noqa: BLE001 - 快照缓存失败不影响备份
-            self.services.log_store.warn(
-                "backup", "snapshot.refresh_failed", f"刷新快照缓存失败：{exc}", task_id=task_id
-            )
+    def refresh_snapshots(self, task_id: str, ctx=None) -> list[dict]:
+        """从仓库重新读取快照并覆盖缓存，保证面板与仓库一致。
+
+        - 备份成功后调用；
+        - 保留策略（forget）执行成功后调用；
+        - 快照列表接口在缓存过期时调用。
+
+        失败时抛出异常，由调用方决定是告警还是继续展示旧缓存。
+        """
+        if ctx is None:
+            task = self.services.task_service.get(task_id)
+            ctx = self.services.restic_context(task)
+        snapshots = repository.snapshots(ctx)
+        dao.replace_snapshots(
+            task_id,
+            [
+                {
+                    "id": item.get("id"),
+                    "short_id": item.get("short_id"),
+                    "time": item.get("time"),
+                    "hostname": item.get("hostname"),
+                    "tags": item.get("tags") or [],
+                    "paths": item.get("paths") or [],
+                }
+                for item in snapshots
+            ],
+        )
+        self.services.snapshot_synced_at[task_id] = time.time()
+        return snapshots
 
     def _fail(
         self,

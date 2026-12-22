@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+
 from flask import Blueprint, request
 
 from app.api.common import ApiError, login_required, ok, pagination, services
@@ -11,12 +13,29 @@ from app.storage import dao
 
 bp = Blueprint("snapshots_api", __name__, url_prefix="/api/tasks")
 
+SYNC_INTERVAL_SECONDS = 60
+
+
+def _sync_if_stale(task_id: str) -> None:
+    """缓存超过 60 秒就从仓库重新同步一次，保证面板与仓库一致。
+
+    同步失败也记录时间，避免仓库不可用时每次请求都重试。
+    """
+    svc = services()
+    if time.time() - svc.snapshot_synced_at.get(task_id, 0.0) < SYNC_INTERVAL_SECONDS:
+        return
+    try:
+        svc.backup_service.refresh_snapshots(task_id)
+    except Exception:  # noqa: BLE001 - 仓库不可用时继续展示旧缓存
+        svc.snapshot_synced_at[task_id] = time.time()
+
 
 @bp.get("/<task_id>/snapshots")
 @login_required
 def list_snapshots(task_id: str):
     svc = services()
     svc.task_service.get(task_id)
+    _sync_if_stale(task_id)
     page, page_size = pagination(default_size=50)
     paged = bool(request.args.get("page") or request.args.get("page_size"))
     total = dao.count_snapshots(task_id)
@@ -37,21 +56,7 @@ def refresh_snapshots(task_id: str):
     ctx = svc.restic_context(task)
     if not repository.repo_exists(ctx):
         raise ApiError("CONFLICT", "仓库不存在，请先初始化", 409)
-    snapshots = repository.snapshots(ctx)
-    dao.replace_snapshots(
-        task_id,
-        [
-            {
-                "id": item.get("id"),
-                "short_id": item.get("short_id"),
-                "time": item.get("time"),
-                "hostname": item.get("hostname"),
-                "tags": item.get("tags") or [],
-                "paths": item.get("paths") or [],
-            }
-            for item in snapshots
-        ],
-    )
+    svc.backup_service.refresh_snapshots(task_id, ctx)
     return ok([snapshot_dict(row) for row in dao.list_snapshots(task_id)])
 
 
@@ -60,6 +65,11 @@ def refresh_snapshots(task_id: str):
 def get_snapshot(task_id: str, snapshot_id: str):
     svc = services()
     svc.task_service.get(task_id)
+    for row in dao.list_snapshots(task_id):
+        if row["snapshot_id"] == snapshot_id or (row.get("short_id") or "") == snapshot_id:
+            return ok(snapshot_dict(row))
+    # 缓存可能落后于仓库（例如刚在外部执行了 forget），同步后再查一次
+    _sync_if_stale(task_id)
     for row in dao.list_snapshots(task_id):
         if row["snapshot_id"] == snapshot_id or (row.get("short_id") or "") == snapshot_id:
             return ok(snapshot_dict(row))

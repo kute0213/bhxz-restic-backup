@@ -254,8 +254,8 @@
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/tasks/<id>/snapshots` | 列表（合并 restic 实际结果，刷新缓存）；可选 `page/page_size` 分段 |
-| GET | `/api/tasks/<id>/snapshots/<snapshot_id>` | 快照详情（路径、标签、统计） |
+| GET | `/api/tasks/<id>/snapshots` | 列表（合并 restic 实际结果，刷新缓存）；可选 `page/page_size` 分段。缓存超过 60 秒会自动从仓库同步一次，`forget` 后也会立即同步，面板无需手动刷新 |
+| GET | `/api/tasks/<id>/snapshots/<snapshot_id>` | 快照详情（路径、标签、统计）；缓存未命中时会先同步仓库再查一次 |
 | GET | `/api/tasks/<id>/snapshots/<snapshot_id>/ls?path=` | 浏览快照内目录（`restic ls --json`） |
 | POST | `/api/tasks/<id>/snapshots/<snapshot_id>/restore` | 恢复，见下 |
 | POST | `/api/tasks/<id>/restore-test` | 恢复演练：恢复到临时目录→校验关键文件→清理，返回 `{run_id}` |

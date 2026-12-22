@@ -119,6 +119,17 @@ class RetentionService:
                     run_id=run_id,
                     extra={"removed": removed_ids, "rule_id": rule_id},
                 )
+            # forget 已生效，立刻同步面板快照缓存，避免“仓库已删除、面板还显示”
+            try:
+                self.services.backup_service.refresh_snapshots(task_id)
+            except Exception as exc:  # noqa: BLE001 - 同步失败由列表接口兜底
+                log.warn(
+                    "retention",
+                    "snapshot.sync_failed",
+                    f"保留策略执行后同步快照列表失败：{exc}",
+                    task_id=task_id,
+                    run_id=run_id,
+                )
             if prune:
                 self._prune(task_id)
         except LockBusy as exc:

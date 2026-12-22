@@ -46,6 +46,7 @@ class Services:
         )
         self.progress: dict[int, dict] = {}
         self.cancel_events: dict[int, threading.Event] = {}
+        self.snapshot_synced_at: dict[str, float] = {}
         self.environment: dict = {}
 
         self.task_service = TaskService(self)
