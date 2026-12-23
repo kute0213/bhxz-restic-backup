@@ -151,7 +151,7 @@ queued → running → success
 | 磁盘满 | 1 + `No space left` / WinError 112 | `DISK_FULL` | 立即中止 + 高优先告警 |
 | VSS 不可用 | 1 + `failed to create snapshot` | `VSS_FAIL` | 提示检查卷影复制服务/权限 |
 | 源路径消失 | 1 + `no such file or directory` | `SOURCE_MISSING` | 告警，标记任务为需关注 |
-| 被锁定 | 1 + `repository is already locked` | `REPO_LOCKED` | 提示手动 unlock，不自动解锁 |
+| 被锁定 | 1 + `repository is already locked` | `REPO_LOCKED` | 保留策略/仓库整理自动 `unlock` 后重试一次；仍失败才告警，提示手动解锁 |
 | 超时 | 本地计时 | `TIMEOUT` | 终止进程树 + 告警 |
 | 其他 | 非 0 | `RESTIC_FAIL` | 原文写入日志与告警正文 |
 

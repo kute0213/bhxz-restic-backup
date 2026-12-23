@@ -96,7 +96,9 @@ sc qc vss                      # 确认启动类型
 
 ### 4.3 `REPO_LOCKED`
 
-restic 进程被强杀或断电后可能残留锁。面板「解锁仓库」或在服务器执行：
+restic 进程被强杀或断电后可能残留锁。
+
+保留策略（`forget`）与仓库整理（`prune`）遇到该错误时，会先等待 2 秒，再自动执行一次 `restic unlock`（只清理残留锁，不会删除仍在运行进程的锁），随后重试一次；日志出现 `retention.unlock_attempt` / `retention.unlock_done` 即表示自动解锁生效。重试仍失败才会告警，此时在面板「解锁仓库」或在服务器执行：
 
 ```powershell
 restic -r D:\backup\prod-web --password-file D:\restic-backup\data\passwords\prod-web.key unlock

@@ -199,7 +199,7 @@ restic forget --keep-daily N --keep-weekly N --keep-monthly N --keep-tag full
 | 清理数据 | `restic -r <repo> --password-file <pf> prune` |
 | 校验 | `restic -r <repo> --password-file <pf> --json check [--read-data-subset=5%]` |
 | 恢复 | `restic -r <repo> --password-file <pf> restore <snapshot_id> --target <abs_dir> --verify` |
-| 解锁 | `restic -r <repo> --password-file <pf> unlock --remove-all`（仅面板手动触发） |
+| 解锁 | 手动：`restic -r <repo> --password-file <pf> unlock --remove-all`；保留策略/整理遇锁自动：`unlock`（仅清残留锁）后重试一次 |
 
 约定：所有命令由 `core/command.py` 返回 `list[str]`，禁止在 service 层手工拼接；`--host` 固定为配置的主机名，便于跨机区分。
 

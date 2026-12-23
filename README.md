@@ -2,7 +2,7 @@
 
 restic 引擎 + Python 编排 + Flask 管理面板。增量去重备份、VSS 热备份、定时全量基线、保留策略、校验与恢复演练、失败邮件告警、MCSM 风格可视化面板。
 
-**当前版本：v0.9.2（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
+**当前版本：v0.9.3（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
 
 ## 快速导航
 
@@ -48,6 +48,7 @@ python cli.py serve shell   # 面板 + 控制台同进程（MCSM 可下发命令
 - **普通并发默认 2、VSS 并发默认 1**：设置页「系统」可分别调 1~16，保存后立即生效；
 - **备份数据读取模式可选**：全局默认（VSS / 非 VSS）+ 任务级覆盖；VSS 备份同时占用一个 VSS 槽位和一个普通槽位；
 - **排队超时可配置**：全局 `queue_timeout_minutes`（默认 15 分钟）+ 任务级覆盖，超时运行标记 `QUEUE_TIMEOUT`；
+- **残留锁自动化解**：保留策略（`forget`）与仓库整理（`prune`）遇到 `REPO_LOCKED` 时，先等待 2 秒并执行 `restic unlock`（仅清残留锁，不带 `--remove-all`），再重试一次；仍失败才标记失败并告警；
 - 调度由面板主进程内的 APScheduler 承担（不另起进程、不用 Windows 计划任务），守护进程用 NSSM 保证存活；
 - 备份链路对源目录只读，验收阶段用 SHA256 清单证明零改动。
 

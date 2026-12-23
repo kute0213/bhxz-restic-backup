@@ -160,8 +160,11 @@ def ls_argv(ctx: ResticContext, snapshot_id: str, path: str | None = None) -> li
     return argv
 
 
-def unlock_argv(ctx: ResticContext) -> list[str]:
-    return base(ctx) + ["unlock", "--remove-all"]
+def unlock_argv(ctx: ResticContext, remove_all: bool = True) -> list[str]:
+    argv = base(ctx) + ["unlock"]
+    if remove_all:
+        argv.append("--remove-all")
+    return argv
 
 
 def diff_argv(ctx: ResticContext, from_id: str, to_id: str) -> list[str]:

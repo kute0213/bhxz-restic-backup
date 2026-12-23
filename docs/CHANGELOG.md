@@ -12,6 +12,13 @@
 
 ---
 
+## [0.9.3] - 2026-12-23
+
+### Fixed
+- **备份后清理偶发 `REPO_LOCKED`**：保留策略（`forget`）和仓库整理（`prune`）命中仓库锁时，先自动执行一次 `restic unlock`（不带 `--remove-all`，只清理残留锁，不会删除仍在运行进程的锁），等待 2 秒后重试一次；只有重试仍失败才标记失败并告警。日志新增 `retention.unlock_attempt` / `retention.unlock_done` / `retention.unlock_failed` 事件。
+
+---
+
 ## [0.9.2] - 2026-12-23
 
 ### Changed

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from app.core import errors
 from app.core import forget as core_forget
+from app.core import repository
 from app.core.errors import ResticError
 from app.storage import dao
 from app.utils.proclock import LockBusy, TaskLock
@@ -93,7 +94,12 @@ class RetentionService:
                 policy = {key: rule.get(key) for key in POLICY_KEYS}
                 result, removed = core_forget.run_forget(ctx, policy)
                 if result.exit_code != 0:
-                    raise errors.classify(result.exit_code, result.stderr, result.stdout)
+                    error = errors.classify(result.exit_code, result.stderr, result.stdout)
+                    if error.code != "REPO_LOCKED" or not self._try_unlock(ctx, task_id, run_id, "清理"):
+                        raise error
+                    result, removed = core_forget.run_forget(ctx, policy)
+                    if result.exit_code != 0:
+                        raise errors.classify(result.exit_code, result.stderr, result.stdout)
                 removed_ids = [item.get("short_id") or item.get("id") for item in removed]
                 dao.update_run(
                     run_id,
@@ -157,7 +163,12 @@ class RetentionService:
                 dao.update_run(run_id, status="running", started_at=now_iso())
                 result = core_forget.run_prune(ctx)
                 if result.exit_code != 0:
-                    raise errors.classify(result.exit_code, result.stderr, result.stdout)
+                    error = errors.classify(result.exit_code, result.stderr, result.stdout)
+                    if error.code != "REPO_LOCKED" or not self._try_unlock(ctx, task_id, run_id, "仓库整理"):
+                        raise error
+                    result = core_forget.run_prune(ctx)
+                    if result.exit_code != 0:
+                        raise errors.classify(result.exit_code, result.stderr, result.stdout)
                 dao.update_run(
                     run_id,
                     status="success",
@@ -171,6 +182,36 @@ class RetentionService:
             self._fail(run_id, exc.code, exc.message, started, task, task_id)
         except Exception as exc:  # noqa: BLE001
             self._fail(run_id, "INTERNAL", str(exc), started, task, task_id)
+
+    def _try_unlock(self, ctx, task_id: str, run_id: int, label: str) -> bool:
+        """命中仓库锁时自动执行 restic unlock（只清残留锁），成功则允许调用方重试一次。"""
+        log = self.services.log_store
+        log.warn(
+            "retention",
+            "retention.unlock_attempt",
+            f"{label}遇到仓库锁，尝试自动解锁：{task_id}",
+            task_id=task_id,
+            run_id=run_id,
+        )
+        time.sleep(2)  # 给刚结束的进程留出释放锁的时间，避免误判为仍在运行
+        result = repository.unlock(ctx, remove_all=False)
+        if result.exit_code != 0:
+            log.warn(
+                "retention",
+                "retention.unlock_failed",
+                f"{label}自动解锁失败：{task_id} {errors.summarize_stderr(result.stderr) or '未知原因'}",
+                task_id=task_id,
+                run_id=run_id,
+            )
+            return False
+        log.info(
+            "retention",
+            "retention.unlock_done",
+            f"{label}自动解锁完成，重试：{task_id}",
+            task_id=task_id,
+            run_id=run_id,
+        )
+        return True
 
     def _fail(
         self,

@@ -55,8 +55,9 @@ def ls(ctx: ResticContext, snapshot_id: str, path: str | None = None) -> list[di
     return [entry for entry in entries if entry.get("struct_type") in (None, "node")]
 
 
-def unlock(ctx: ResticContext) -> runner.CommandResult:
-    return runner.run(command.unlock_argv(ctx), timeout_seconds=300)
+def unlock(ctx: ResticContext, remove_all: bool = True) -> runner.CommandResult:
+    """解锁仓库。remove_all=True 供手动操作；自动重试只用 False，避免删掉仍在运行进程的锁。"""
+    return runner.run(command.unlock_argv(ctx, remove_all), timeout_seconds=300)
 
 
 def diff(ctx: ResticContext, from_id: str, to_id: str) -> dict:
