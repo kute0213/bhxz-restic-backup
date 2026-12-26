@@ -12,6 +12,19 @@
 
 ---
 
+## [0.9.4] - 2026-12-26
+
+### Changed
+- **重写 `update.py` 一键更新脚本**：
+  - 镜像注册表统一为 `DIRECT_PROVIDERS` / `_PREFIX_PROXIES` / `_HOST_MIRRORS` 三类入口，展开为带 `{repo}` / `{branch}` 占位符的模板，共 39 个镜像并发测速（单镜像 2 秒、整体 ≤ 2 秒）。
+  - 去掉「先查 commit SHA 再下载固定版本」与「失败回退 main/master」两段逻辑：始终下载分支最新归档，请求带 `Cache-Control: no-cache`，只用测速最快的合法 ZIP 镜像下载一次。
+  - 失败后不再切换镜像 / 分支，而是**完全重新执行整轮流程**（重新测速 + 重新下载），默认无限重试并线性退避（2s 起、封顶 15s）；测速结果全为 0 或非 ZIP 时自动重测，最多 3 轮。
+  - 依赖安装升级为 `uv` → `python -m pip` → `ensurepip` 自举三级兜底，兼容 `uv run python update.py` 与无 pip 的精简虚拟环境。
+  - 新增项目标记校验（`cli.py` / `requirements.txt` / `app/settings.py`），压缩包缺少标记文件直接判为无效包；进度显示改为自动选择 B/KB/MB/GB 单位。
+  - 保留并强化 `data/`、`.uploads/` 等运行期数据的覆盖与清理双重保护，仍支持 `--dry-run`（预演只跑一轮）、`--no-pip`、`--quiet` / `RB_UPDATE_QUIET=1`，成功结果继续写入 `data/logs/update.log`。
+
+---
+
 ## [0.9.3] - 2026-12-23
 
 ### Fixed

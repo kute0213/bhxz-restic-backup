@@ -2,7 +2,7 @@
 
 restic 引擎 + Python 编排 + Flask 管理面板。增量去重备份、VSS 热备份、定时全量基线、保留策略、校验与恢复演练、失败邮件告警、MCSM 风格可视化面板。
 
-**当前版本：v0.9.3（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
+**当前版本：v0.9.4（代码已实现，可在 Windows 上按 [验证清单](docs/VERIFICATION.md) 验收）。**
 
 ## 快速导航
 
@@ -104,5 +104,7 @@ nssm restart ResticBackup      # 重启面板进程使新代码生效
 
 - **`data/` 整棵目录绝不覆盖、绝不删除**（SQLite、DuckDB 日志、restic 仓库、仓库密码、会话密钥都在其中）；
 - 代码文件按 GitHub 最新源码合并覆盖，并自动删除新版已删除的多余文件；
+- 39 个镜像并发测速（整体 ≤ 2 秒），只用最快的合法 ZIP 下载；失败不切换镜像/分支，而是整轮重新测速 + 重新下载，默认无限重试（2s 起线性退避）；镜像全为 0 速度或返回非 ZIP 时自动重测，最多 3 轮；
+- 依赖安装 `uv` → `pip` → `ensurepip` 三级兜底，兼容 `uv run python update.py` 与无 pip 的精简虚拟环境；
 - 保护名单另含 `.git`、虚拟环境、`.env*`、`start.*`、`.uploads`；结果写入 `data/logs/update.log`；
-- 常用参数：`--branch dev`、`--no-pip`、`--quiet`。细节见 [运维手册 §7](docs/OPERATIONS.md)。
+- 常用参数：`--dry-run`（预演只跑一轮）、`--branch dev`、`--no-pip`、`--quiet`（或 `RB_UPDATE_QUIET=1`）。细节见 [运维手册 §7](docs/OPERATIONS.md)。

@@ -187,16 +187,17 @@ nssm restart ResticBackup      # 重启面板进程使新代码生效
 
 | 环节 | 说明 |
 |---|---|
-| 镜像测速 | 官方 + codeload + 20 余个代理镜像并发探测，单镜像 2 秒超时，整体 ≤ 2 秒 |
-| 版本锁定 | 先取分支最新 commit SHA，再下载不可变的 `<sha>` 归档，避免镜像缓存旧代码 |
+| 镜像测速 | 官方 + codeload + 30 余个代理镜像（共 39 个）并发探测，单镜像 2 秒超时，整体 ≤ 2 秒；只有速度 > 0 且返回合法 ZIP 的镜像才进入候选 |
+| 始终最新 | 直接下载分支归档（不查询 commit SHA），请求带 `Cache-Control: no-cache`，尽量避免镜像 / CDN 返回缓存旧包 |
+| 失败重试 | 失败不切换镜像、不回退分支，而是「完全重新执行」整轮流程（重新测速 + 重新下载），默认无限重试，2 秒起线性退避、封顶 15 秒；测速结果全为 0 或非 ZIP 时自动重测，最多 3 轮 |
 | 合并覆盖 | 逐文件覆盖；除 `data/`、`.git`、虚拟环境、`.env*`、`start.*` 等保护项外，代码与 `requirements.txt` 全部按新版更新 |
 | 自动清理 | 以新版清单为准，删除 GitHub 上已删除的文件与目录 |
 | 数据保护 | `data/` 整棵目录（含 `config/db/logs/repos/passwords/temp/exports/cache`）在覆盖与清理两个环节都被强制跳过，**绝不覆盖、绝不删除** |
-| 依赖 | 默认执行 `pip install -r requirements.txt`，`--no-pip` 可跳过 |
+| 依赖 | `uv pip install` → `python -m pip` → `ensurepip` 自举三级兜底；`--no-pip` 可跳过 |
 | 追溯 | 结果追加写入 `data/logs/update.log` |
-| 退出码 | `0` 成功 / `1` 失败 / `2` 参数或环境问题 |
+| 退出码 | `0` 成功 / `1` 失败（Ctrl+C 中止返回 `0`） |
 
-常用参数：`--dry-run`（预演）、`--branch dev`（指定分支，失败回退 `main`/`master`）、`--no-pip`、`--quiet`（或 `RB_UPDATE_QUIET=1`）。
+常用参数：`--dry-run`（预演只跑一轮，不写盘）、`--branch dev`（指定分支，失败**不会**回退 `main`/`master`）、`--no-pip`、`--quiet`（或 `RB_UPDATE_QUIET=1`）。
 
 > 升级前建议先停服务，或至少确认当前没有正在运行的备份：更新只替换代码文件，改动在重启后生效，但运行中的进程可能读到替换中的文件。
 
